@@ -6,9 +6,47 @@
 // Marked: better Markdown parsing
 marked.setOptions({
   breaks: true,
-  gfm: true,
-  headerIds: false,
-  mangle: false
+  gfm: true
+});
+
+/**
+ * marked dropped built-in heading ids in v13, so in-document links like
+ * [see below](#some-heading) had nothing to point at. This puts GitHub-style
+ * slugs back, with a numeric suffix when a title repeats.
+ */
+const headingSlugs = new Map();
+
+function slugify(text) {
+  const base = text
+    .toLowerCase()
+    .trim()
+    .replace(/[\s‌]+/g, '-')       // spaces and ZWNJ (common in Persian)
+    .replace(/[^\p{Letter}\p{Number}_-]+/gu, '')
+    .replace(/-+/g, '-')
+    .replace(/^-|-$/g, '');
+
+  const slug = base || 'section';
+  const seen = headingSlugs.get(slug) ?? 0;
+  headingSlugs.set(slug, seen + 1);
+
+  return seen ? `${slug}-${seen}` : slug;
+}
+
+marked.use({
+  hooks: {
+    // Each document starts with a clean slate of heading ids
+    preprocess(markdown) {
+      headingSlugs.clear();
+      return markdown;
+    }
+  },
+  renderer: {
+    heading({ tokens, depth }) {
+      const text = this.parser.parseInline(tokens);
+      const id = slugify(this.parser.parseInline(tokens, this.parser.textRenderer));
+      return `<h${depth} id="${id}">${text}</h${depth}>\n`;
+    }
+  }
 });
 
 // Mermaid theme helper (reads CSS variables so diagrams match the active theme)

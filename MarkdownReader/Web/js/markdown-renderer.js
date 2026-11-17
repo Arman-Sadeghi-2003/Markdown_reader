@@ -43,13 +43,25 @@ function escapeHtml(text) {
     return holder.innerHTML;
 }
 
+/**
+ * The styled "No file open" panel, captured from the markup before the first render
+ * so it can be put back when there is nothing to show.
+ * @type {string|null}
+ */
+let emptyStateHtml = null;
+
 function renderOutput() {
     const inputText = getMarkdownSource().trim();
     const outputEl = document.getElementById('output');
     const langIndicator = document.getElementById('langIndicator');
 
+    if (emptyStateHtml === null) emptyStateHtml = outputEl.innerHTML;
+
+    // Drop listeners and transform state from whatever was rendered before
+    window.resetMermaidInteractions?.();
+
     if (!inputText) {
-        outputEl.innerHTML = 'Enter some text above to see the rendered output...';
+        outputEl.innerHTML = emptyStateHtml;
         return;
     }
 
@@ -138,18 +150,21 @@ function renderOutput() {
             mermaidContainers.push(container);
         });
 
-        // Render Mermaid diagrams after DOM update
+        // Render Mermaid diagrams after DOM update.
+        // suppressErrors keeps one malformed diagram from aborting the rest, and the
+        // controls are wired up in finally so a failure never leaves them dead.
         if (mermaidContainers.length > 0) {
-            mermaid.run({ nodes: mermaidContainers }).then(() => {
-                // Initialize dragging after mermaid rendering is complete
-                mermaidContainers.forEach((container, index) => {
-                    setTimeout(() => {
-                        if (typeof window.initializeDragging === 'function') {
-                            window.initializeDragging(index);
-                        }
-                    }, 100);
+            mermaid.run({ nodes: mermaidContainers, suppressErrors: true })
+                .catch(error => console.error('Mermaid rendering failed:', error))
+                .finally(() => {
+                    mermaidContainers.forEach((container, index) => {
+                        setTimeout(() => {
+                            if (typeof window.initializeDragging === 'function') {
+                                window.initializeDragging(index);
+                            }
+                        }, 100);
+                    });
                 });
-            });
         }
 
         // Add copy buttons to remaining code blocks

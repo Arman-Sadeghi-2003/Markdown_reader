@@ -3,15 +3,20 @@
  * Handles detection of Right-to-Left languages and text direction
  */
 
-// RTL language detection patterns
-const RTL_LANGUAGES = {
-  arabic: /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/g,
-  hebrew: /[\u0590-\u05FF\uFB1D-\uFB4F]/g,
-  persian: /[\u06A9\u06AF\u06CC\u067E\u0686\u0698]/g,
-  urdu: /[\u0600-\u06FF]/g,
-  sindhi: /[\u0600-\u06FF]/g,
-  kurdish: /[\u0600-\u06FF]/g
+// Script ranges. The Arabic range already covers Persian, Urdu, Kurdish and Sindhi —
+// they share one script, so counting them separately would count the same character
+// several times and skew the direction decision.
+const RTL_SCRIPTS = {
+  arabic: /[؀-ۿݐ-ݿࢠ-ࣿﭐ-﷿ﹰ-﻿]/g,
+  hebrew: /[֐-׿יִ-ﭏ]/g
 };
+
+// Every RTL character, counted exactly once
+const RTL_ALL = /[֐-׿؀-ۿݐ-ݿࢠ-ࣿיִ-﷿ﹰ-﻿]/g;
+
+// Letters unique to Persian within the Arabic script. Used only to name the language
+// for the indicator, never to decide direction.
+const PERSIAN_LETTERS = /[کگیپچژ]/g;
 
 /**
  * Detects the text direction based on character analysis
@@ -21,12 +26,8 @@ const RTL_LANGUAGES = {
 function detectTextDirection(text) {
   if (!text) return 'ltr';
 
-  const rtlMatches =
-    (text.match(RTL_LANGUAGES.persian) || []).length +
-    (text.match(RTL_LANGUAGES.hebrew) || []).length +
-    (text.match(RTL_LANGUAGES.arabic) || []).length;
-
-  const ltrMatches = (text.match(/[a-zA-Z\u00C0-\u024F]/g) || []).length;
+  const rtlMatches = (text.match(RTL_ALL) || []).length;
+  const ltrMatches = (text.match(/[a-zA-ZÀ-ɏ]/g) || []).length;
 
   // Require a minimum amount of RTL chars to avoid flipping on short tokens
   if (rtlMatches > ltrMatches && rtlMatches >= 10) return 'rtl';
@@ -41,10 +42,21 @@ function detectTextDirection(text) {
 function getDetectedLanguage(text) {
   if (!text) return 'Unknown';
 
-  if ((text.match(RTL_LANGUAGES.persian) || []).length) return 'Persian/Farsi';
-  if ((text.match(RTL_LANGUAGES.hebrew) || []).length) return 'Hebrew';
-  if ((text.match(RTL_LANGUAGES.arabic) || []).length) return 'Arabic';
-  if (/[a-zA-Z]/.test(text)) return 'Latin-based (EN/ES/FR/etc.)';
+  const rtlCount = (text.match(RTL_ALL) || []).length;
+  const latinCount = (text.match(/[a-zA-ZÀ-ɏ]/g) || []).length;
+
+  // Report whichever script actually dominates, so the label agrees with the
+  // direction shown next to it.
+  if (rtlCount > latinCount) {
+    // Persian-specific letters first: Persian is written in the Arabic script, so
+    // the broader Arabic test would otherwise swallow it.
+    if ((text.match(PERSIAN_LETTERS) || []).length) return 'Persian/Farsi';
+    if ((text.match(RTL_SCRIPTS.hebrew) || []).length) return 'Hebrew';
+    if ((text.match(RTL_SCRIPTS.arabic) || []).length) return 'Arabic';
+  }
+
+  if (latinCount) return 'Latin-based (EN/ES/FR/etc.)';
+  if (rtlCount) return 'Arabic';
 
   return 'Mixed/Unknown';
 }

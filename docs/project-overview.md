@@ -36,8 +36,8 @@ server. Default context menus and DevTools are disabled. WebView2 user data live
 | File | Responsibility |
 |---|---|
 | [App.xaml.cs](MarkdownReader/App.xaml.cs) | Startup; registers the `.md` association on a background task; opens the file passed as `args[0]` once the WebView signals `WebViewReady`. |
-| [MainWindow.xaml](MarkdownReader/MainWindow.xaml) | Title bar (file name + full path + **Open File** button), the WebView2 host, and a drag-over overlay. Bronze/ivory palette matching the web theme. |
-| [MainWindow.xaml.cs](MarkdownReader/MainWindow.xaml.cs) | WebView2 bootstrap, `OpenFile(path)`, drag & drop handling, `OpenFileDialog`. Markdown is JSON-serialized and pushed in with `ExecuteScriptAsync`. |
+| [MainWindow.xaml](MarkdownReader/MainWindow.xaml) | Title bar (file name + full path, back/forward/**Document** navigation buttons, **Open File** button), the WebView2 host, and a drag-over overlay. Bronze/ivory palette matching the web theme. |
+| [MainWindow.xaml.cs](MarkdownReader/MainWindow.xaml.cs) | WebView2 bootstrap, `OpenFile(path)`, drag & drop handling, `OpenFileDialog`, and browser navigation (back / forward / home). Markdown is JSON-serialized and pushed in with `ExecuteScriptAsync` — only ever into our own `app.local` page, guarded by `IsViewerPage()`. |
 | [FileAssociation.cs](MarkdownReader/FileAssociation.cs) | Writes the `MarkdownReader.md` ProgID under `HKCU\SOFTWARE\Classes`, maps `.md` to it, and calls `SHChangeNotify`. Failures are swallowed — the association is a convenience, not a requirement. |
 
 Three ways to open a document: double-click a `.md` file in Explorer, drag & drop onto
@@ -47,8 +47,8 @@ the window, or the **Open File** dialog. Only `.md` is accepted.
 
 ### Entry point
 [viewer.html](MarkdownReader/Web/viewer.html) — toolbar (PDF button, LTR/RTL/Auto
-direction toggles, language indicator), a scrollable `#output` pane capped at 860px,
-and an empty state. It defines `window.__renderMarkdown(markdown)`, which stuffs the
+direction toggles, language indicator), a scrollable `#output` pane that follows the
+window width up to 1600px, and an empty state. It defines `window.__renderMarkdown(markdown)`, which stuffs the
 text into a hidden `#inputArea` textarea and calls `renderOutput()` — the same code
 path the original browser version used.
 
@@ -56,13 +56,12 @@ path the original browser version used.
 
 | Module | Role |
 |---|---|
-| `js/config.js` | Configures `marked` (GFM, `breaks: true`) and Mermaid. `applyMermaidThemeFromCSS()` reads CSS custom properties so diagrams follow the page palette. |
+| `js/config.js` | Configures `marked` (GFM, `breaks: true`) plus a heading renderer that restores GitHub-style `id` slugs, and Mermaid. `applyMermaidThemeFromCSS()` reads CSS custom properties so diagrams follow the page palette. |
 | `js/markdown-renderer.js` | `renderOutput()`: parse Markdown, sanitize via `sanitizeMarkup()` (DOMPurify, fails closed), wrap tables in `.table-wrap` for horizontal scroll, convert `language-mermaid` code blocks into zoom/pan wrappers, run Mermaid, attach copy buttons, fade in. |
 | `js/rtl-detection.js` | Character-class regexes per script; `detectTextDirection()` flips to RTL only when RTL chars outnumber LTR chars **and** exceed 10, avoiding flips on short tokens. `getDetectedLanguage()` names the script family. |
-| `js/ui-controls.js` | Direction state (`currentDirection`, `autoDetectEnabled`), `setDirection()`, clipboard copy buttons with `execCommand` fallback, and a theme switcher (`aurora`/`midnight`/`ocean`/`forest`/`sunset`) persisted to `localStorage`. |
+| `js/ui-controls.js` | Direction state (`currentDirection`, `autoDetectEnabled`), `setDirection()`, and clipboard copy buttons with an `execCommand` fallback. |
 | `js/mermaid-controls.js` | Per-diagram transform state; zoom (0.35×–3×), 50px pan steps, reset, press-and-hold repeat on the control buttons, and mouse dragging of the viewport. |
 | `js/pdf-export.js` | `downloadAsPDF()` — walks `#output` element by element and composes an A4 PDF with jsPDF. |
-| `js/main.js` | Init/keyboard wiring from the original browser build. **Not referenced by `viewer.html`.** |
 
 ### Styles
 `styles/variables.css` defines the "Luxury Light" palette — warm ivory background
@@ -72,13 +71,15 @@ path the original browser version used.
 ### Bundled libraries
 `marked.min.js`, `mermaid.min.js`, `purify.min.js` (DOMPurify 3.1.6), Font Awesome
 (CSS + webfonts), and the **Vazir** Persian font family are all vendored under
-`Web/libs/` and `Web/fonts/`, so normal viewing needs no network.
+`Web/libs/` and `Web/fonts/`. jsPDF 2.5.1 and html2canvas 1.4.1 sit alongside them,
+loaded from disk on first export rather than at startup. Nothing in the app reaches the
+network.
 
 ### Security posture
 Markdown files are untrusted input. Parser output is sanitized with DOMPurify before
 it reaches `innerHTML`, and `viewer.html` declares a Content-Security-Policy
 (`default-src 'none'`, script limited to `'self'`, `'unsafe-inline'` for the inline
-toolbar handlers, and cdnjs for the PDF libraries).
+toolbar handlers, and no external hosts at all).
 
 ## PDF export
 
@@ -123,19 +124,18 @@ dotnet build MarkdownReader/MarkdownReader.csproj
 ```
 
 Requires the .NET 10 SDK (Windows) and the WebView2 runtime; the only NuGet dependency
-is `Microsoft.Web.WebView2` (1.0.4015-prerelease).
+is `Microsoft.Web.WebView2` (1.0.4129.50).
 
 ## Known gaps
 
-Worth knowing before touching this code — these are observations from reading the
-current tree, not open tickets:
+Every issue tracked in [issue-bug.md](docs/issue-bug.md) is fixed. What remains are
+design limits rather than defects:
 
-- **The theme switcher is dead code in the desktop build.** `ui-controls.js` defines
-  five themes and toggles `data-theme` on `<html>`, but no stylesheet defines
-  `[data-theme]` rules and `viewer.html` contains no `#themeButton`/`#themeDropdown`.
-  `initThemeSwitcher()` is only called from `main.js`, which the viewer does not load.
-- **PDF export is not fully offline.** `loadPDFLibraries()` pulls jsPDF and
-  html2canvas from cdnjs at click time, so export fails without a network connection
-  even though every other asset is vendored.
-- **Editing is not part of the desktop app** — it is a read-only viewer; the
-  `#inputArea` textarea survives only as the plumbing `renderOutput()` reads from.
+- **Editing is not part of the desktop app** — it is a read-only viewer; the hidden
+  `#inputArea` textarea exists only as the plumbing `renderOutput()` reads from.
+- **RTL PDF export is rasterized.** jsPDF has no bidi reordering or Arabic shaping, so
+  RTL documents are exported as images: correct on the page, but not selectable text.
+- **Persian italics render upright**, because Vazir ships regular and bold only. ASCII
+  italics fall back to Helvetica.
+- **The CSP still allows `'unsafe-inline'` for scripts**, because the toolbar and the
+  generated Mermaid controls use inline handlers.

@@ -7,18 +7,17 @@
 
   <!--
     Defense in depth behind the DOMPurify pass in markdown-renderer.js.
-    'unsafe-inline' is required for script because the toolbar and the generated
-    Mermaid controls use inline handlers; cdnjs is allowed only because PDF export
-    still loads jsPDF / html2canvas from there (see docs/issue-bug.md #8 — vendoring
-    those lets this drop to 'self').
+    Every asset is local, so nothing outside this origin is reachable.
+    'unsafe-inline' is required for script only because the toolbar and the generated
+    Mermaid controls use inline handlers.
   -->
   <meta http-equiv="Content-Security-Policy" content="
     default-src 'none';
-    script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com;
+    script-src 'self' 'unsafe-inline';
     style-src  'self' 'unsafe-inline';
     img-src    'self' data: blob:;
     font-src   'self' data:;
-    connect-src 'self' https://cdnjs.cloudflare.com;
+    connect-src 'self';
     base-uri   'none';
     form-action 'none';
     object-src 'none';
@@ -63,11 +62,18 @@
     .output-wrap {
       flex: 1;
       overflow-y: auto;
-      padding: 24px 32px;
+      /* Gutters shrink on narrow windows and open up on wide ones */
+      padding: 24px clamp(16px, 3vw, 48px);
     }
 
+    /*
+      The column follows the window instead of sitting at a fixed 860px, so wide
+      tables and diagrams get the room they need. The cap keeps lines from running
+      the full width of an ultra-wide monitor.
+    */
     #output {
-      max-width: 860px;
+      width: 100%;
+      max-width: 1600px;
       margin: 0 auto;
     }
 

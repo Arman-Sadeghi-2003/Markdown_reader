@@ -21,7 +21,7 @@ downloadAsPDF()
         ↓
 Guard: is there rendered content?     → alert and stop if empty
         ↓
-loadPDFLibraries()                    → jsPDF + html2canvas from cdnjs
+loadPDFLibraries()                    → jsPDF + html2canvas from libs/ (local)
         ↓
 loadPersianFont()                     → fonts/Vazir.ttf → base64 → jsPDF VFS
         ↓
@@ -76,14 +76,15 @@ control bars are skipped.
 
 | Element | Treatment |
 |---|---|
-| `h1`–`h6` | Bold text at the per-level size, wrapped with `splitTextToSize` |
-| `p` | Wrapped body text |
-| `ul` / `ol` | One line per `<li>`, prefixed `•` or `1.`, indented 5 mm |
-| `blockquote` | Vertical rule at the left margin, text indented 5 mm |
-| `table` | Drawn cell by cell: measured row heights, filled header row, zebra striping, 7 pt text, page-breaking mid-table |
+| `h1`–`h6` | Bold text at the per-level size, with inline markup preserved |
+| `p` | Wrapped body text with bold / italic / inline code / links preserved |
+| `ul` / `ol` | Recursive: one line per `<li>`, prefixed `•`, `1.` or `[ ]`/`[x]` for task items, each level indented a further 6 mm |
+| `blockquote` | Vertical rule at the left margin, rich text indented 5 mm |
+| `table` | Drawn cell by cell: measured row heights, filled header row repeated on every page, zebra striping, 7 pt text |
 | `hr` | 0.5 mm horizontal rule |
 | `pre` | html2canvas raster at 2× scale on a light background; falls back to plain text on failure |
-| Mermaid / `svg` | html2canvas raster at 2× scale, scaled down to fit the remaining page height |
+| Mermaid / `svg` | html2canvas raster at 2× scale; moved to a fresh page rather than shrunk, and scaled down only if taller than a whole page |
+| *(any element, RTL document)* | `addElementAsImage()` — html2canvas raster placed at full width, sliced across pages when taller than one page |
 | `img` | Added directly via `addImage`, aspect ratio preserved |
 | anything else | Falls through to plain wrapped text |
 
@@ -111,27 +112,22 @@ and `addDiagram()`.
 
 ## Known limitations
 
-- **Requires a network connection.** `loadPDFLibraries()` pulls jsPDF and html2canvas
-  from cdnjs at click time. Every other asset in the app is vendored, so this is the
-  only feature that fails offline. Vendoring both libraries under `Web/libs/` would
-  close the gap.
-- **Text formatting is flattened.** `getCleanText()` extracts `textContent`, so inline
-  bold, italic, links and inline code lose their styling in text blocks (code blocks
-  and diagrams keep their appearance because they are rasterized).
-- **RTL text is not reordered.** Vazir renders the glyphs, but jsPDF lays them out
-  left-to-right; Persian and Arabic paragraphs will not read correctly in the PDF.
+- **No italic face for Persian.** Vazir ships regular and bold only, so italic runs
+  fall back to Helvetica italic — fine for ASCII, but Persian italics render upright.
+- **RTL exports are images.** Correct Persian/Arabic output needs bidi reordering and
+  contextual shaping, which jsPDF cannot do — so RTL documents take the rasterized
+  path (see below). The text is therefore not selectable or searchable, and the files
+  are noticeably larger (measured: 262 KB vs 15 KB for a comparable LTR document).
 - **Fixed accent color.** Blockquote rules, horizontal rules and table headers use a
   hard-coded indigo (`99, 102, 241`) rather than the bronze palette from
   `styles/variables.css`.
-- **Nested lists flatten.** `querySelectorAll('li')` collects all descendants at one
-  indent level.
 
 ## Troubleshooting
 
 | Symptom | Cause / fix |
 |---|---|
 | "No content to export" | No document is open — open a `.md` file first |
-| Export fails with a network error | The CDN libraries could not load; check connectivity |
+| Export fails to start | `libs/jspdf.umd.min.js` or `libs/html2canvas.min.js` is missing from the output directory |
 | Persian text renders as boxes or Latin fallback | `fonts/Vazir.ttf` was not found in the output directory — confirm `Web/**` is being copied (`PreserveNewest`) |
 | Diagrams missing or blank | html2canvas failed on that node; the console logs the error and a `[Diagram]` placeholder is inserted |
 
@@ -141,4 +137,5 @@ Diagnostics are written to the WebView2 console, but DevTools are disabled in
 ## Privacy
 
 All processing happens locally in the WebView2 process. Document content is never
-uploaded; the only network traffic is the one-time CDN fetch of the two libraries.
+uploaded, and the export path makes no network requests at all — every library is
+loaded from `Web/libs/`.

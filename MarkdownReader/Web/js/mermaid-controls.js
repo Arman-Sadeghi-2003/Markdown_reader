@@ -6,6 +6,23 @@
 // Store transform state for each diagram
 const mermaidStates = {};
 
+// Listeners belonging to the currently rendered document. Aborted on every
+// re-render so handlers don't pile up on detached nodes.
+let interactionController = new AbortController();
+
+/**
+ * Drops every listener and all transform state from the previous render.
+ * Diagram ids are positional (mermaid-0, mermaid-1, …), so without this the zoom
+ * and pan of one document would be applied to the next one opened.
+ */
+function resetMermaidInteractions() {
+    interactionController.abort();
+    interactionController = new AbortController();
+
+    Object.keys(mermaidStates).forEach(id => delete mermaidStates[id]);
+    Object.keys(repeatIntervals).forEach(id => window.stopRepeat(id));
+}
+
 function getMermaidState(id) {
     if (!mermaidStates[id]) {
         mermaidStates[id] = { scale: 1, translateX: 0, translateY: 0 };
@@ -50,6 +67,17 @@ function resetMermaid(id) {
 // Repeatable button functionality
 let repeatIntervals = {};
 
+/** Stops every running repeat, whatever started it. */
+function stopAllRepeats() {
+    Object.keys(repeatIntervals).forEach(id => window.stopRepeat(id));
+}
+
+// The buttons stop on mouseup/mouseleave, but neither fires if the button is
+// released outside the window or focus is lost mid-press — which would leave the
+// interval zooming forever. These are the backstop.
+document.addEventListener('mouseup', stopAllRepeats);
+window.addEventListener('blur', stopAllRepeats);
+
 window.startRepeat = function(fn, id, delay = 150) {
     fn();
     if (repeatIntervals[id]) {
@@ -75,6 +103,7 @@ window.initializeDragging = function(index) {
 
     const viewport = contentEl.parentElement;
     const id = `mermaid-${index}`;
+    const { signal } = interactionController;
 
     let isDragging = false;
     let startX = 0;
@@ -117,19 +146,22 @@ window.initializeDragging = function(index) {
         }
     };
 
-    viewport.addEventListener('mousedown', onMouseDown);
-    document.addEventListener('mousemove', onMouseMove);
-    document.addEventListener('mouseup', onMouseUp);
+    viewport.addEventListener('mousedown', onMouseDown, { signal });
+    document.addEventListener('mousemove', onMouseMove, { signal });
+    document.addEventListener('mouseup', onMouseUp, { signal });
 
     viewport.style.cursor = 'grab';
 
     const wrapper = viewport.closest('.mermaid-wrapper');
     if (wrapper) {
-        wrapper.addEventListener('mouseenter', () => wrapper.classList.add('show-actions'));
-        wrapper.addEventListener('mouseleave', () => wrapper.classList.remove('show-actions'));
+        wrapper.addEventListener(
+            'mouseenter', () => wrapper.classList.add('show-actions'), { signal });
+        wrapper.addEventListener(
+            'mouseleave', () => wrapper.classList.remove('show-actions'), { signal });
     }
 };
 
 window.zoomMermaid = zoomMermaid;
 window.panMermaid = panMermaid;
 window.resetMermaid = resetMermaid;
+window.resetMermaidInteractions = resetMermaidInteractions;

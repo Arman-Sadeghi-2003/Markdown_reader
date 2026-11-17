@@ -9,6 +9,9 @@
     Title="MainWindow"
     MinWidth="800"
     MinHeight="550"
+    AllowDrop="True"
+    DragOver="Window_DragOver"
+    Drop="Window_Drop"
     Icon="pack://application:,,,/Assets/generated-image.ico"
     WindowStartupLocation="CenterScreen"
     mc:Ignorable="d">
@@ -33,6 +36,45 @@
             <Setter Property="Foreground" Value="#9A8B7D" />
             <Setter Property="FontSize" Value="12" />
             <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+
+        <!--  Browser navigation buttons  -->
+        <Style x:Key="NavButton" TargetType="Button">
+            <Setter Property="Background" Value="#FBF6EF" />
+            <Setter Property="Foreground" Value="#6A5A4F" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="11,7" />
+            <Setter Property="Margin" Value="0,0,6,0" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border
+                            x:Name="Chrome"
+                            Padding="{TemplateBinding Padding}"
+                            Background="{TemplateBinding Background}"
+                            BorderBrush="#E5D8C8"
+                            BorderThickness="1"
+                            CornerRadius="8">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Chrome" Property="Background" Value="#F1E3D4" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Chrome" Property="Background" Value="#EBDDCC" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Chrome" Property="Opacity" Value="0.35" />
+                                <Setter Property="Cursor" Value="Arrow" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
         </Style>
 
         <Style x:Key="OpenButton" TargetType="Button">
@@ -84,6 +126,38 @@
                     Style="{StaticResource OpenButton}">
                     📂 Open File
                 </Button>
+
+                <!--  Follow a link out of the document and these bring you back  -->
+                <StackPanel
+                    Margin="0,0,12,0"
+                    VerticalAlignment="Center"
+                    DockPanel.Dock="Right"
+                    Orientation="Horizontal">
+                    <Button
+                        x:Name="BackButton"
+                        Click="BackButton_Click"
+                        IsEnabled="False"
+                        Style="{StaticResource NavButton}"
+                        ToolTip="Back (Alt+Left)">
+                        ←
+                    </Button>
+                    <Button
+                        x:Name="ForwardButton"
+                        Click="ForwardButton_Click"
+                        IsEnabled="False"
+                        Style="{StaticResource NavButton}"
+                        ToolTip="Forward (Alt+Right)">
+                        →
+                    </Button>
+                    <Button
+                        x:Name="DocumentButton"
+                        Click="DocumentButton_Click"
+                        IsEnabled="False"
+                        Style="{StaticResource NavButton}"
+                        ToolTip="Back to the Markdown document">
+                        📄 Document
+                    </Button>
+                </StackPanel>
 
                 <StackPanel VerticalAlignment="Center" Orientation="Vertical">
                     <TextBlock

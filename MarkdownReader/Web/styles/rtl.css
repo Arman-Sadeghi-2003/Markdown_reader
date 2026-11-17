@@ -37,13 +37,22 @@
   padding-right: 20px;
 }
 
-/* RTL Tables */
+/* RTL Tables — columns run right to left, like the surrounding text */
 .rtl .table-wrap {
   direction: rtl;
 }
 
-.rtl .table-wrap table {
+.rtl .table-wrap th,
+.rtl .table-wrap td {
+  text-align: right;
+}
+
+/* Code inside a cell is still code: keep it left to right */
+.rtl .table-wrap code,
+.rtl .table-wrap pre {
   direction: ltr;
+  text-align: left;
+  display: inline-block;
 }
 
 /* RTL Lists */

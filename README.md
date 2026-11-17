@@ -50,12 +50,16 @@ This is a read-only viewer — there is no editing pane.
 - **Code blocks** with a copy button (Clipboard API, `execCommand` fallback)
 - **Wide tables** scroll horizontally inside their own container
 - **PDF export** — see [docs/PDF_FEATURE_GUIDE.md](docs/PDF_FEATURE_GUIDE.md)
-- **Offline** — `marked`, `mermaid`, DOMPurify, Font Awesome and the Vazir Persian
-  font family are all vendored. The one exception is PDF export, which fetches jsPDF
-  and html2canvas from a CDN on first use.
+- **Fully offline** — `marked`, `mermaid`, DOMPurify, jsPDF, html2canvas, Font Awesome
+  and the Vazir Persian font family are all vendored under `Web/`. The app never makes
+  a network request; the PDF libraries are loaded from disk on first export so startup
+  does not pay for them.
 - **Sanitized rendering** — Markdown files are treated as untrusted input: parser
   output passes through DOMPurify before it reaches the DOM, and the page carries a
   Content-Security-Policy. See [docs/issue-bug.md](docs/issue-bug.md) #2.
+- **Link navigation** — following a link inside a document keeps you in the app.
+  **←**, **→** and **📄 Document** in the title bar go back, forward, and home to the
+  Markdown file.
 
 ## Project structure
 
@@ -75,8 +79,7 @@ This is a read-only viewer — there is no editing pane.
 │       │   ├── rtl-detection.js      # script detection + direction heuristic
 │       │   ├── ui-controls.js        # direction state, copy buttons, themes
 │       │   ├── mermaid-controls.js   # zoom / pan / drag per diagram
-│       │   ├── pdf-export.js         # jsPDF-based export
-│       │   └── main.js               # legacy browser-build init (unused)
+│       │   └── pdf-export.js         # jsPDF-based export
 │       ├── styles/               # variables, base, components, rtl
 │       ├── fonts/                # Vazir family (Persian PDF output)
 │       └── libs/                 # marked, mermaid, DOMPurify, Font Awesome
@@ -95,7 +98,7 @@ dotnet build MarkdownReader/MarkdownReader.csproj
 ```
 
 Requirements: .NET 10 SDK (Windows), the WebView2 runtime, and the sole NuGet
-dependency `Microsoft.Web.WebView2` (1.0.4015-prerelease).
+dependency `Microsoft.Web.WebView2` (1.0.4129.50).
 
 WebView2 user data is stored in `%APPDATA%\MarkdownReader`. DevTools and the default
 context menu are disabled in the hosted page.
@@ -107,11 +110,9 @@ context menu are disabled in the hosted page.
 the other stylesheets and by the WPF title bar. Change the values there to restyle
 the viewer.
 
-> **Note:** `ui-controls.js` also contains a five-theme switcher (Aurora, Midnight,
-> Ocean, Forest, Sunset) carried over from the earlier browser-only build. It is
-> currently inert in the desktop app: no stylesheet defines `[data-theme]` rules,
-> `viewer.html` has no theme UI, and its initializer is only called from the unused
-> `main.js`.
+The app ships this one palette. A five-theme switcher carried over from the
+browser-only build was removed as dead code — see
+[docs/issue-bug.md](docs/issue-bug.md) #25.
 
 ## Extending
 
