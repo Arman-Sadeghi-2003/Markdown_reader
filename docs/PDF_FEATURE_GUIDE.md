@@ -70,26 +70,29 @@ the next block would overflow the bottom margin.
 
 ## Element handling
 
-`performPDFExport()` iterates the children of `#output`, flattening `.table-wrap`
-containers so the `<table>` inside is processed directly. Copy buttons and Mermaid
-control bars are skipped.
+`performPDFExport()` waits for the preview's local images and Mermaid diagrams, then
+clones the rendered content at printable width. The snapshot keeps document order
+while the user scrolls or switches views. Export removes copy buttons and Mermaid
+controls and captures diagrams at their original zoom.
 
 | Element | Treatment |
 |---|---|
 | `h1`–`h6` | Bold text at the per-level size, with inline markup preserved |
-| `p` | Wrapped body text with bold / italic / inline code / links preserved |
+| `p` | Wrapped body text with rich formatting and links. Images are placed between the text that precedes and follows them. |
 | `ul` / `ol` | Recursive: one line per `<li>`, prefixed `•`, `1.` or `[ ]`/`[x]` for task items, each level indented a further 6 mm |
 | `blockquote` | Vertical rule at the left margin, rich text indented 5 mm |
-| `table` | Drawn cell by cell: measured row heights, filled header row repeated on every page, zebra striping, 7 pt text |
+| `table` | Selectable cells in LTR and browser-rendered cells in RTL. Column headers repeat on continuation pages. |
+| Priority bars | Selectable labels and drawn bar segments in LTR. Browser-rendered rows in RTL. |
+| Roadmap | Milestone ID, title, and description stay together when the row fits on a page. An oversized row continues on the next page. |
 | `hr` | 0.5 mm horizontal rule |
-| `pre` | html2canvas raster at 2× scale on a light background; falls back to plain text on failure |
+| `pre` | html2canvas raster at 2× scale, paginated when needed. Falls back to plain text on capture failure. |
 | Mermaid / `svg` | html2canvas raster at 2× scale; moved to a fresh page rather than shrunk, and scaled down only if taller than a whole page |
-| *(any element, RTL document)* | `addElementAsImage()` — html2canvas raster placed at full width, sliced across pages when taller than one page |
-| `img` | Added directly via `addImage`, aspect ratio preserved |
-| anything else | Falls through to plain wrapped text |
+| RTL prose | Browser-rendered text preserves bidirectional shaping. Blocks taller than one page are sliced across pages. |
+| `img` | Browser-decodes and embeds the figure as PNG. It keeps its aspect ratio and moves to a fresh page when needed. Unsupported images show their alt text. |
+| Other elements | Exported as wrapped text with inline styles and figures where present. |
 
-Code blocks are cloned into an off-screen container (with the copy button removed)
-before capture, so the PDF shows clean code without UI chrome.
+Very tall figures scale to the printable page height. Ordinary figures keep their
+intrinsic size up to the printable width and height.
 
 ## Customizing
 
@@ -105,8 +108,7 @@ const filename = `markdown-export-${timestamp}.pdf`;
 **Margins and type scale** — the `margin`, `lineHeight` and `fontSize` constants at
 the top of `performPDFExport()`.
 
-**Raster quality** — the `scale: 2` option passed to `html2canvas` in `addCodeBlock()`
-and `addDiagram()`.
+**Raster quality** — the `rasterScale` constant in `performPDFExport()`.
 
 **Fallback font** — `PERSIAN_FONT.fallback`.
 
@@ -118,9 +120,6 @@ and `addDiagram()`.
   contextual shaping, which jsPDF cannot do — so RTL documents take the rasterized
   path (see below). The text is therefore not selectable or searchable, and the files
   are noticeably larger (measured: 262 KB vs 15 KB for a comparable LTR document).
-- **Fixed accent color.** Blockquote rules, horizontal rules and table headers use a
-  hard-coded indigo (`99, 102, 241`) rather than the bronze palette from
-  `styles/variables.css`.
 
 ## Troubleshooting
 

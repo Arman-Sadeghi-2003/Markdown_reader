@@ -6,7 +6,7 @@ PDF export.
 
 - **Solution**: `MarkdownReader.slnx` → `MarkdownReader/MarkdownReader.csproj`
 - **Stack**: .NET 10 (`net10.0-windows`), WPF, WebView2
-- **Version**: 1.3.1.0 (`AssemblyVersion` in the csproj)
+- **Version**: 3.0.1.0
 - **Current branch**: `desktop` (other branches: `main`, `API`, `local`)
 
 ## Architecture
@@ -19,7 +19,7 @@ chrome, file I/O, and OS integration.
 WPF shell (C#)                         WebView2 content (HTML/CSS/JS)
 ────────────────                       ─────────────────────────────
 App.xaml.cs        ── startup ──────►  https://app.local/viewer.html
-MainWindow.xaml.cs ── OpenFile() ───►  window.__renderMarkdown(json)
+MainWindow.xaml.cs ── OpenFile() ───►  window.__renderMarkdown(markdown, sameDocument, documentId)
                                         └─► renderOutput() → marked → DOM
                                                            → mermaid.run()
                                                            → PDF export
@@ -35,22 +35,19 @@ server. Default context menus and DevTools are disabled. WebView2 user data live
 
 | File | Responsibility |
 |---|---|
-| [App.xaml.cs](MarkdownReader/App.xaml.cs) | Startup; registers the `.md` association on a background task; opens the file passed as `args[0]` once the WebView signals `WebViewReady`. |
-| [MainWindow.xaml](MarkdownReader/MainWindow.xaml) | Title bar (file name + full path, back/forward/**Document** navigation buttons, **Open File** button), the WebView2 host, and a drag-over overlay. Bronze/ivory palette matching the web theme. |
-| [MainWindow.xaml.cs](MarkdownReader/MainWindow.xaml.cs) | WebView2 bootstrap, `OpenFile(path)`, drag & drop handling, `OpenFileDialog`, and browser navigation (back / forward / home). Markdown is JSON-serialized and pushed in with `ExecuteScriptAsync` — only ever into our own `app.local` page, guarded by `IsViewerPage()`. |
-| [FileAssociation.cs](MarkdownReader/FileAssociation.cs) | Writes the `MarkdownReader.md` ProgID under `HKCU\SOFTWARE\Classes`, maps `.md` to it, and calls `SHChangeNotify`. Failures are swallowed — the association is a convenience, not a requirement. |
+| [App.xaml.cs](../MarkdownReader/App.xaml.cs) | Starts the app, manages file association consent, and passes the startup document to the window. |
+| [MainWindow.xaml](../MarkdownReader/MainWindow.xaml) | Title bar, navigation, Open File, WebView2 host, and drop overlay. |
+| [MainWindow.xaml.cs](../MarkdownReader/MainWindow.xaml.cs) | Initializes WebView2, opens documents, and handles navigation. Sends Markdown and per-document image replies only to the viewer page. |
+| [DocumentImages.cs](../MarkdownReader/DocumentImages.cs) | Resolves supported relative figures under the document folder and returns them as data URLs. |
+| [FileAssociation.cs](../MarkdownReader/FileAssociation.cs) | Registers the `MarkdownReader.md` ProgID and notifies Windows of association changes. |
 
 Three ways to open a document: double-click a `.md` file in Explorer, drag & drop onto
-the window, or the **Open File** dialog. Only `.md` is accepted.
+the window, or the **Open File** dialog. The reader accepts `.md`, `.markdown`, `.mdown`, `.mkd`, and `.txt`.
 
 ## Web layer (`MarkdownReader/Web/`)
 
 ### Entry point
-[viewer.html](MarkdownReader/Web/viewer.html) — toolbar (PDF button, LTR/RTL/Auto
-direction toggles, language indicator), a scrollable `#output` pane that follows the
-window width up to 1600px, and an empty state. It defines `window.__renderMarkdown(markdown)`, which stuffs the
-text into a hidden `#inputArea` textarea and calls `renderOutput()` — the same code
-path the original browser version used.
+[viewer.html](../MarkdownReader/Web/viewer.html) provides preview mode and direction controls, PDF export, and a scrollable reading pane. Its `__renderMarkdown` entry point stores the source, selects a mode for a newly opened document, and calls `renderOutput()`. See the [document format guide](document-format.md).
 
 ### JavaScript modules
 
@@ -58,10 +55,13 @@ path the original browser version used.
 |---|---|
 | `js/config.js` | Configures `marked` (GFM, `breaks: true`) plus a heading renderer that restores GitHub-style `id` slugs, and Mermaid. `applyMermaidThemeFromCSS()` reads CSS custom properties so diagrams follow the page palette. |
 | `js/markdown-renderer.js` | `renderOutput()`: parse Markdown, sanitize via `sanitizeMarkup()` (DOMPurify, fails closed), wrap tables in `.table-wrap` for horizontal scroll, convert `language-mermaid` code blocks into zoom/pan wrappers, run Mermaid, attach copy buttons, fade in. |
+| `js/compatibility-preview.js` | Detects flattened exports and restores recognizable headings and structured blocks. |
+| `js/structured-blocks.js` | Parses and renders priority bars and milestone roadmaps. |
+| `js/document-images.js` | Requests document-relative figures from the host and displays alt text when a figure is unavailable. |
 | `js/rtl-detection.js` | Character-class regexes per script; `detectTextDirection()` flips to RTL only when RTL chars outnumber LTR chars **and** exceed 10, avoiding flips on short tokens. `getDetectedLanguage()` names the script family. |
 | `js/ui-controls.js` | Direction state (`currentDirection`, `autoDetectEnabled`), `setDirection()`, and clipboard copy buttons with an `execCommand` fallback. |
 | `js/mermaid-controls.js` | Per-diagram transform state; zoom (0.35×–3×), 50px pan steps, reset, press-and-hold repeat on the control buttons, and mouse dragging of the viewport. |
-| `js/pdf-export.js` | `downloadAsPDF()` — walks `#output` element by element and composes an A4 PDF with jsPDF. |
+| `js/pdf-export.js` | Takes a preview snapshot and composes a paginated A4 PDF with jsPDF. |
 
 ### Styles
 `styles/variables.css` defines the "Luxury Light" palette — warm ivory background
@@ -77,24 +77,13 @@ network.
 
 ### Security posture
 Markdown files are untrusted input. Parser output is sanitized with DOMPurify before
-it reaches `innerHTML`, and `viewer.html` declares a Content-Security-Policy
+it enters the live document. The `viewer.html` page declares a Content-Security-Policy
 (`default-src 'none'`, script limited to `'self'`, `'unsafe-inline'` for the inline
 toolbar handlers, and no external hosts at all).
 
 ## PDF export
 
-`downloadAsPDF()` builds the PDF programmatically rather than screenshotting the page:
-
-1. Loads jsPDF and html2canvas, then base64-encodes `fonts/Vazir.ttf` via XHR and
-   registers it with jsPDF so Persian text renders (falls back to Helvetica).
-2. Creates an A4 portrait document, 15mm margins, with a `checkPageBreak()` helper.
-3. Dispatches per element type: headings h1–h6 with per-level sizes, paragraphs,
-   ordered/unordered lists, blockquotes with a rule, tables laid out cell by cell with
-   measured row heights and zebra striping, `<img>` tags, and — for `<pre>` code blocks
-   and Mermaid/SVG diagrams — an html2canvas raster pasted in as PNG.
-4. Saves as `markdown-export-YYYY-MM-DD.pdf`.
-
-Interactive chrome (copy buttons, diagram controls) is stripped before capture.
+The exporter waits for figures and diagrams, then paginates a snapshot of the preview at A4 width. LTR prose and table text remain selectable. RTL text uses browser rasterization to preserve shaping. Figures keep their aspect ratio, milestone rows stay together when they fit, and table headers repeat on continuation pages. See the [PDF export guide](PDF_FEATURE_GUIDE.md).
 
 ## Repository layout
 
@@ -104,15 +93,18 @@ Interactive chrome (copy buttons, diagram controls) is stripped before capture.
 ├── MarkdownReader/
 │   ├── App.xaml(.cs)             # WPF application
 │   ├── MainWindow.xaml(.cs)      # shell window + WebView2 host
+│   ├── DocumentImages.cs        # source-relative image loading
 │   ├── FileAssociation.cs        # .md ProgID registration
 │   ├── Assets/                   # app icon
 │   └── Web/                      # copied to output, served from app.local
 │       ├── viewer.html
 │       ├── js/  styles/  fonts/  libs/
 ├── README.md                     # project readme
+├── CHANGELOG.md                  # release history
 ├── markdown_test.md              # sample document for manual testing
 └── docs/
     ├── project-overview.md       # this file
+    ├── document-format.md        # source documents and figures
     ├── PDF_FEATURE_GUIDE.md      # PDF export internals
     └── issue-bug.md              # known issues and bugs
 ```

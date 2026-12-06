@@ -1,0 +1,57 @@
+# Changelog
+
+This log uses the Windows app's assembly versions for the desktop milestones. Dates refer to the corresponding Git commits.
+
+## 3.0.1.0 (2026-12-06)
+
+- Added Compatibility and Plain text preview modes. Compatibility restores recognizable numbered headings and omits stray exported Mermaid styles while preserving adjacent labels. Plain text preserves source spacing and punctuation.
+- Added segmented priority bars and milestone roadmaps for compatible flattened exports and explicit Markdown blocks.
+- Added offline preview for document-relative images and a visible fallback for unavailable figures.
+- Preserved document figures, priority bars, and milestone rows in PDF export. Added continuation headers to RTL tables and improved pagination for both text directions.
+- Automatically select Compatibility view when a document has recognizable flattened-export formatting.
+- Documented supported source formats and figure placement in the [document format guide](docs/document-format.md).
+
+## 2.0.0.0 (2026-11-17)
+
+Desktop update recorded in commit `68627c5`.
+
+### Added
+
+- In-app link navigation with Back, Forward, and a return to the open document.
+- Explorer integration for supported Markdown extensions and additional ways to open files, including drag and drop.
+- Unicode BOM detection and fallback decoding for legacy text files.
+
+### Changed
+
+- Bundled the PDF export libraries for offline use and load them on demand.
+- Updated WebView2 and reduced the web assets copied into the desktop build.
+
+### Fixed
+
+- Restored heading anchors for links within a document, including repeated headings.
+- Improved automatic text direction detection and RTL table layout.
+- Isolated malformed Mermaid diagrams and reset diagram controls between renders.
+- Improved PDF handling for RTL content, lists, wide tables, and diagrams that need their own page.
+
+## 1.3.1.0 (2026-08-20)
+
+Initial desktop implementation recorded in commit `3d34914`, with follow-up fixes in `d783ed7`.
+
+### Added
+
+- A .NET 10 WPF application that hosts the Markdown viewer in WebView2.
+- A bundled viewer with GitHub Flavored Markdown, manual and automatic text direction, Mermaid controls, and PDF export.
+- Project and PDF export documentation.
+
+### Fixed
+
+- Sanitized rendered Markdown with DOMPurify before inserting it into the preview.
+- Fixed the Auto direction control when no document is open.
+
+## Earlier web viewer (2025-12 to 2026-05)
+
+- Added the initial browser-based viewer in December 2025, followed by PDF export.
+- Updated Mermaid support in January 2026 and added offline operation, a sample Markdown document, and theme changes in February 2026.
+- Merged the web API implementation in May 2026 at the `Markdown` tag.
+
+The `API_markdown` tag marks a separate web history snapshot from June 2026.

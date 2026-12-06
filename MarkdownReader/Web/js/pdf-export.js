@@ -18,12 +18,14 @@ const PERSIAN_FONT = {
 };
 
 let persianFontLoaded = false;
+let pdfExportRunning = false;
 
 // ============================================================================
 // MAIN PDF EXPORT FUNCTION
 // ============================================================================
 
 async function downloadAsPDF() {
+    if (pdfExportRunning) return;
     const outputEl = document.getElementById('output');
 
     if (!outputEl || !outputEl.innerHTML.trim()) {
@@ -36,6 +38,7 @@ async function downloadAsPDF() {
     // Captured before the button is touched, so every exit path — including a
     // failure — puts the toolbar back exactly as it was
     const originalText = btn ? btn.innerHTML : '';
+    pdfExportRunning = true;
 
     try {
         if (btn) {
@@ -56,9 +59,10 @@ async function downloadAsPDF() {
         console.error('PDF Export Error:', error);
         alert('Failed to export PDF: ' + error.message);
     } finally {
+        pdfExportRunning = false;
         if (btn) {
             btn.innerHTML = originalText;
-            btn.disabled = false;
+            btn.disabled = !outputEl.firstChild || Boolean(outputEl.querySelector(':scope > .empty-state'));
         }
     }
 }
@@ -187,6 +191,7 @@ function arrayBufferToBase64(buffer) {
 // ============================================================================
 
 async function performPDFExport(outputEl) {
+    let preview;
     try {
         const { jsPDF } = window.jspdf;
 
@@ -210,6 +215,9 @@ async function performPDFExport(outputEl) {
         const pageHeight = doc.internal.pageSize.getHeight();
         const margin = 15;
         const maxWidth = pageWidth - (2 * margin);
+        const usableHeight = pageHeight - 2 * margin;
+        const pxPerMm = 96 / 25.4;
+        const rasterScale = 2;
         let yPosition = margin;
         const lineHeight = 7;
 
@@ -223,6 +231,23 @@ async function performPDFExport(outputEl) {
             body: 10,
             code: 9
         };
+
+        // Take a stable snapshot after the current preview has resolved its
+        // figures. Capture at the page width independently of the window size.
+        let firstChild;
+        do {
+            firstChild = outputEl.firstChild;
+            await Promise.all([waitForDocumentImages(), previewDiagramsReady, document.fonts.ready]);
+        } while (firstChild !== outputEl.firstChild);
+
+        preview = outputEl.cloneNode(true);
+        preview.removeAttribute('id');
+        preview.classList.add('pdf-preview');
+        preview.setAttribute('aria-hidden', 'true');
+        preview.inert = true;
+        preview.style.width = `${maxWidth * pxPerMm}px`;
+        preview.querySelectorAll('.copy-btn, .mermaid-controls').forEach(control => control.remove());
+        document.body.appendChild(preview);
 
         // Reads a CSS custom property as an [r, g, b] triple
         function cssColor(name, fallback) {
@@ -258,11 +283,7 @@ async function performPDFExport(outputEl) {
 
         // Helper: Get clean text
         function getCleanText(element) {
-            const temp = document.createElement('div');
-            temp.innerHTML = element.innerHTML;
-            let text = temp.textContent || temp.innerText || '';
-            text = text.replace(/\s+/g, ' ').trim();
-            return text;
+            return element.textContent.replace(/\s+/g, ' ').trim();
         }
 
         // Helper: Add wrapped text
@@ -432,13 +453,13 @@ async function performPDFExport(outputEl) {
         // Helper: Add a list, one level at a time.
         // Only direct children are walked — a flat querySelectorAll('li') would emit
         // nested items twice: once inside the parent item's text, once on their own.
-        function addList(listEl, depth = 0) {
+        async function addList(listEl, depth = 0) {
             const ordered = listEl.tagName.toLowerCase() === 'ol';
 
             let counter = parseInt(listEl.getAttribute('start') ?? '1', 10);
             if (Number.isNaN(counter)) counter = 1;
 
-            listEl.querySelectorAll(':scope > li').forEach(item => {
+            for (const item of listEl.querySelectorAll(':scope > li')) {
                 const sublists = Array.from(item.children).filter(child =>
                     ['ul', 'ol'].includes(child.tagName.toLowerCase()));
 
@@ -461,395 +482,403 @@ async function performPDFExport(outputEl) {
                 checkPageBreak(lineHeight);
                 doc.text(marker, margin + listIndent, yPosition);
 
-                addRichText(
+                await addTextAndFigures(
                     ownText, fontSize.body, {},
                     listIndent + doc.getTextWidth(`${marker} `));
 
-                sublists.forEach(sublist => addList(sublist, depth + 1));
-            });
+                for (const sublist of sublists) await addList(sublist, depth + 1);
+            }
         }
 
-        // Helper: Add code block as image
-        async function addCodeBlock(codeElement) {
-            checkPageBreak(30);
-
+        async function addCodeBlock(element) {
             try {
-                const tempContainer = document.createElement('div');
-                tempContainer.style.cssText = `
-                    position: absolute;
-                    left: -9999px;
-                    background: #f5f5f5;
-                    border: 1px solid #ddd;
-                    border-radius: 6px;
-                    padding: 12px;
-                    font-family: 'Courier New', monospace;
-                    font-size: 12px;
-                    line-height: 1.5;
-                    width: ${maxWidth * 3.78}px;
-                `;
-
-                const codeClone = codeElement.cloneNode(true);
-                const copyBtn = codeClone.querySelector('.copy-btn');
-                if (copyBtn) copyBtn.remove();
-
-                tempContainer.appendChild(codeClone);
-                document.body.appendChild(tempContainer);
-
-                const canvas = await html2canvas(tempContainer, {
-                    scale: 2,
-                    backgroundColor: '#f5f5f5',
-                    logging: false,
-                    letterRendering: true
-                });
-
-                document.body.removeChild(tempContainer);
-
-                const imgData = canvas.toDataURL('image/png');
-                const imgWidth = maxWidth;
-                const imgHeight = (canvas.height * imgWidth) / canvas.width;
-
-                checkPageBreak(imgHeight);
-                doc.addImage(imgData, 'PNG', margin, yPosition, imgWidth, imgHeight);
-                yPosition += imgHeight + 5;
+                await addElementAsImage(element);
             } catch (error) {
                 console.error('Error rendering code block:', error);
-                const codeText = getCleanText(codeElement);
-                addWrappedText(codeText, fontSize.code, 'normal', 5);
+                addWrappedText(getCleanText(element), fontSize.code, 'normal', 5);
             }
         }
 
-        // Helper: Add diagram/image
+        function capture(element) {
+            return html2canvas(element, {
+                scale: rasterScale,
+                backgroundColor: '#ffffff',
+                logging: false
+            });
+        }
+
+        function placeRaster(canvas, width, height, gap = 3) {
+            checkPageBreak(height);
+            const left = isRtlDocument ? pageWidth - margin - width : margin;
+            doc.addImage(canvas.toDataURL('image/png'), 'PNG', left, yPosition, width, height);
+            yPosition += height + gap;
+        }
+
+        function sliceCanvas(canvas, top, height) {
+            const slice = document.createElement('canvas');
+            slice.width = canvas.width;
+            slice.height = height;
+            slice.getContext('2d').drawImage(canvas, 0, top, canvas.width, height, 0, 0, canvas.width, height);
+            return slice;
+        }
+
         async function addDiagram(element) {
             try {
-                const canvas = await html2canvas(element, {
-                    scale: 2,
-                    backgroundColor: '#ffffff',
-                    logging: false,
-                    letterRendering: true
-                });
-
-                const imgData = canvas.toDataURL('image/png');
-                const usableHeight = pageHeight - margin * 2;
-
-                let finalWidth = maxWidth;
-                let finalHeight = (canvas.height * finalWidth) / canvas.width;
-
-                // Only shrink for a diagram that cannot fit on any page — measuring
-                // against the space left on *this* page would shrink a diagram just
-                // because it happens to start near the bottom.
-                if (finalHeight > usableHeight) {
-                    finalHeight = usableHeight;
-                    finalWidth = (canvas.width * finalHeight) / canvas.height;
-                }
-
-                // It fits on a page, so give it a fresh one rather than squeezing it
-                if (yPosition + finalHeight > pageHeight - margin) {
-                    doc.addPage();
-                    yPosition = margin;
-                }
-
-                doc.addImage(imgData, 'PNG', margin, yPosition, finalWidth, finalHeight);
-                yPosition += finalHeight + 5;
+                const canvas = await capture(element);
+                if (!canvas.width || !canvas.height) throw new Error('Empty diagram');
+                const scale = Math.min(maxWidth / canvas.width, usableHeight / canvas.height);
+                placeRaster(canvas, canvas.width * scale, canvas.height * scale);
             } catch (error) {
                 console.error('Error rendering diagram:', error);
-                addWrappedText('[Diagram]', fontSize.body, 'normal');
+                addWrappedText('[Diagram]', fontSize.body);
             }
         }
 
-        // Helper: Add any element as an image, sliced across pages if it is tall.
-        // jsPDF writes glyphs left to right with no bidi reordering or Arabic
-        // shaping, so RTL text drawn with doc.text() comes out visually reversed and
-        // disconnected. Letting the browser paint it and pasting the result keeps
-        // Persian, Arabic and Hebrew correct. The trade-off is that this text is not
-        // selectable in the PDF, so it is used only for RTL documents.
+        // Preserve the browser's contextual shaping and bidi layout for RTL
+        // text. Split oversized raster content across pages without distortion.
         async function addElementAsImage(element) {
-            const canvas = await html2canvas(element, {
-                scale: 2,
-                backgroundColor: '#ffffff',
-                logging: false,
-                letterRendering: true,
-                // Interactive chrome must not end up in the export
-                ignoreElements: el =>
-                    el.classList?.contains('copy-btn') ||
-                    el.classList?.contains('mermaid-controls')
-            });
-
+            const canvas = await capture(element);
             if (!canvas.width || !canvas.height) return;
 
-            const pxPerMm = canvas.width / maxWidth;
-            const usableHeight = pageHeight - margin * 2;
-            const fullHeight = canvas.height / pxPerMm;
-
-            // Fits on one page — place it whole
-            if (fullHeight <= usableHeight) {
-                checkPageBreak(fullHeight);
-                doc.addImage(
-                    canvas.toDataURL('image/png'), 'PNG',
-                    margin, yPosition, maxWidth, fullHeight);
-                yPosition += fullHeight + 3;
+            const mmPerPixel = Math.min(1 / (pxPerMm * rasterScale), maxWidth / canvas.width);
+            const width = canvas.width * mmPerPixel;
+            if (canvas.height * mmPerPixel <= usableHeight) {
+                placeRaster(canvas, width, canvas.height * mmPerPixel);
                 return;
             }
 
-            // Taller than a page — slice it instead of scaling it down to nothing
-            let offset = 0;
-            while (offset < canvas.height) {
-                const remaining = pageHeight - margin - yPosition;
-                if (remaining < 10) {
-                    doc.addPage();
-                    yPosition = margin;
-                    continue;
-                }
-
-                const sliceHeight = Math.min(remaining, (canvas.height - offset) / pxPerMm);
-                const slicePx = Math.max(1, Math.round(sliceHeight * pxPerMm));
-
-                const slice = document.createElement('canvas');
-                slice.width = canvas.width;
-                slice.height = slicePx;
-                slice.getContext('2d').drawImage(
-                    canvas, 0, offset, canvas.width, slicePx,
-                    0, 0, canvas.width, slicePx);
-
-                doc.addImage(
-                    slice.toDataURL('image/png'), 'PNG',
-                    margin, yPosition, maxWidth, sliceHeight);
-
-                yPosition += sliceHeight;
-                offset += slicePx;
-
-                if (offset < canvas.height) {
-                    doc.addPage();
-                    yPosition = margin;
-                }
+            let top = 0;
+            while (top < canvas.height) {
+                checkPageBreak(lineHeight);
+                const room = pageHeight - margin - yPosition;
+                const count = Math.min(canvas.height - top, Math.floor(room / mmPerPixel));
+                placeRaster(sliceCanvas(canvas, top, count), width, count * mmPerPixel, 0);
+                top += count;
             }
-
             yPosition += 3;
         }
 
-        // Process content elements
-        const children = Array.from(outputEl.children).flatMap(el =>
-            el.classList.contains('table-wrap') ? Array.from(el.children) : [el]
-        );
+        function* figureParts(element) {
+            const range = document.createRange();
+            range.selectNodeContents(element);
+            for (const image of element.querySelectorAll('img')) {
+                range.setEndBefore(image);
+                const text = element.cloneNode(false);
+                text.append(range.cloneContents());
+                if (text.textContent.trim()) yield text;
+                yield image;
+                range.setEnd(element, element.childNodes.length);
+                range.setStartAfter(image);
+            }
+            const text = element.cloneNode(false);
+            text.append(range.cloneContents());
+            if (text.textContent.trim()) yield text;
+        }
 
-        // RTL documents take the rasterized path (see addElementAsImage)
-        const isRtlDocument = outputEl.classList.contains('rtl');
-        if (isRtlDocument) console.log('RTL document — exporting as rendered images');
+        async function addFigure(image, indent = 0) {
+            try {
+                await image.decode();
+                const naturalWidth = image.naturalWidth;
+                const naturalHeight = image.naturalHeight;
+                if (!naturalWidth || !naturalHeight) throw new Error('Empty image');
+
+                const mmPerPixel = Math.min(1 / pxPerMm, (maxWidth - indent) / naturalWidth,
+                    usableHeight / naturalHeight);
+                const width = naturalWidth * mmPerPixel;
+                const height = naturalHeight * mmPerPixel;
+                // Canvas normalizes SVG, WebP and other browser-readable formats
+                // to PNG without depending on jsPDF's image decoders.
+                const canvas = document.createElement('canvas');
+                canvas.width = Math.max(1, Math.round(width * pxPerMm * rasterScale));
+                canvas.height = Math.max(1, Math.round(height * pxPerMm * rasterScale));
+                canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
+
+                checkPageBreak(height);
+                const left = isRtlDocument ? pageWidth - margin - width : margin + indent;
+                doc.addImage(canvas.toDataURL('image/png'), 'PNG', left, yPosition, width, height);
+                yPosition += height + 5;
+            } catch {
+                const fallback = document.createElement('p');
+                fallback.textContent = image.alt.trim() ? 'Image unavailable - ' + image.alt.trim() : 'Image unavailable';
+                if (isRtlDocument) {
+                    preview.appendChild(fallback);
+                    try {
+                        await addElementAsImage(fallback);
+                    } finally {
+                        fallback.remove();
+                    }
+                } else {
+                    addWrappedText(fallback.textContent, fontSize.body, 'normal', indent);
+                }
+            }
+        }
+
+        async function addTextAndFigures(element, size, style = {}, indent = 0, step = lineHeight) {
+            if (!element.querySelector('img')) {
+                addRichText(element, size, style, indent, step);
+                return;
+            }
+            for (const part of figureParts(element)) {
+                if (part.tagName === 'IMG') await addFigure(part, indent);
+                else addRichText(part, size, style, indent, step);
+            }
+        }
+
+        async function addRtlContent(element) {
+            if (!element.querySelector('img')) {
+                await addElementAsImage(element);
+                return;
+            }
+            for (const part of figureParts(element)) {
+                if (part.tagName === 'IMG') {
+                    await addFigure(part);
+                } else {
+                    element.before(part);
+                    try {
+                        await addElementAsImage(part);
+                    } finally {
+                        part.remove();
+                    }
+                }
+            }
+        }
+
+        function addStructuredRow(row, roadmap) {
+            const titleElement = row.querySelector(roadmap ? 'strong' : '.priority-labels');
+            const id = row.querySelector('.milestone-id');
+            const detailsElement = row.querySelector('.milestone-description');
+            if (!titleElement || (roadmap && (!id || !detailsElement))) {
+                addRichText(row, fontSize.body);
+                return;
+            }
+            const title = roadmap
+                ? id.textContent + '  ' + titleElement.textContent : getCleanText(titleElement);
+            const description = roadmap ? detailsElement.textContent : '';
+            const size = fontSize.body;
+            doc.setFontSize(size);
+            doc.setFont(fontToUse, 'bold');
+            const titleLines = doc.splitTextToSize(title, maxWidth);
+            doc.setFont(fontToUse, 'normal');
+            const details = description ? doc.splitTextToSize(description, maxWidth) : [];
+            const rowHeight = (titleLines.length + details.length) * lineHeight + (roadmap ? 2 : 5);
+            if (rowHeight <= usableHeight) checkPageBreak(rowHeight);
+
+            function drawLines(lines, style) {
+                doc.setFont(fontToUse, style);
+                doc.setTextColor(0, 0, 0);
+                for (const line of lines) {
+                    checkPageBreak(lineHeight);
+                    doc.text(line, margin, yPosition);
+                    yPosition += lineHeight;
+                }
+            }
+            drawLines(titleLines, 'bold');
+            drawLines(details, 'normal');
+            if (roadmap) {
+                yPosition += 2;
+                return;
+            }
+
+            const bars = Array.from(row.querySelectorAll('.priority-track span'));
+            if (!bars.length) return;
+            const gap = 1;
+            const width = (maxWidth - gap * (bars.length - 1)) / bars.length;
+            checkPageBreak(5);
+            bars.forEach((bar, index) => {
+                const color = getComputedStyle(bar).backgroundColor.match(/[\d.]+/g)?.slice(0, 3).map(Number) ?? ACCENT;
+                doc.setFillColor(...color);
+                doc.roundedRect(margin + index * (width + gap), yPosition - 2, width, 2, 0.6, 0.6, 'F');
+            });
+            yPosition += 5;
+        }
+
+        async function addRtlTable(table) {
+            const canvas = await capture(table);
+            if (!canvas.width || !canvas.height) return;
+            const top = table.getBoundingClientRect().top;
+            const width = Math.min(canvas.width / (pxPerMm * rasterScale), maxWidth);
+            const mmPerPixel = width / canvas.width;
+            const bottomOf = node => Math.min(canvas.height, Math.round(
+                (node.getBoundingClientRect().bottom - top) * canvas.height / table.getBoundingClientRect().height));
+            const headerEnd = table.tHead ? bottomOf(table.tHead) : 0;
+            const rows = Array.from(table.rows).filter(row => !table.tHead?.contains(row));
+            const repeatHeader = headerEnd > 0 && headerEnd * mmPerPixel <= usableHeight - lineHeight;
+            const header = repeatHeader ? sliceCanvas(canvas, 0, headerEnd) : null;
+            const drawHeader = () => {
+                if (header) placeRaster(header, width, header.height * mmPerPixel, 0);
+            };
+            let offset = repeatHeader ? headerEnd : 0;
+            if (header) {
+                const firstRowHeight = rows.length ? (bottomOf(rows[0]) - headerEnd) * mmPerPixel : 0;
+                checkPageBreak(headerEnd * mmPerPixel + Math.min(firstRowHeight, usableHeight - headerEnd * mmPerPixel));
+                drawHeader();
+            }
+
+            // Use row boundaries so ordinary rows stay whole and repeat the
+            // rasterized header on continuation pages.
+            const boundaries = rows.map(bottomOf);
+            if (!repeatHeader && headerEnd) boundaries.unshift(headerEnd);
+            if (boundaries.length) boundaries[boundaries.length - 1] = canvas.height;
+            for (const end of boundaries) {
+                if (end <= offset) continue;
+                const freshRoom = usableHeight - (header ? header.height * mmPerPixel : 0);
+                const rowHeight = (end - offset) * mmPerPixel;
+                if (rowHeight <= freshRoom && checkPageBreak(rowHeight)) drawHeader();
+                while (offset < end) {
+                    if (checkPageBreak(mmPerPixel)) drawHeader();
+                    const count = Math.min(end - offset, Math.floor((pageHeight - margin - yPosition) / mmPerPixel));
+                    if (count < 1) {
+                        doc.addPage();
+                        yPosition = margin;
+                        drawHeader();
+                        continue;
+                    }
+                    placeRaster(sliceCanvas(canvas, offset, count), width, count * mmPerPixel, 0);
+                    offset += count;
+                }
+            }
+            yPosition += 4;
+        }
+
+        function addTextTable(table) {
+            const headerRow = table.tHead?.rows[0];
+            const rows = Array.from(table.rows).filter(row => row !== headerRow);
+            const columns = Math.max(1, headerRow?.cells.length ?? 0, ...rows.map(row => row.cells.length));
+            const width = maxWidth / columns;
+            const size = 8;
+            const step = 3.8;
+            const pad = 1.4;
+            const rowHeight = lineCount => lineCount * step + 2 * pad;
+
+            function measure(row, heading) {
+                doc.setFont(fontToUse, heading ? 'bold' : 'normal');
+                doc.setFontSize(size);
+                const cells = Array.from({ length: columns }, (_, index) =>
+                    doc.splitTextToSize(row.cells[index] ? getCleanText(row.cells[index]) : '', Math.max(1, width - 2 * pad)));
+                return { cells, count: Math.max(1, ...cells.map(cell => cell.length)) };
+            }
+
+            function draw(row, from, count, heading, stripe) {
+                const height = rowHeight(count);
+                doc.setFont(fontToUse, heading ? 'bold' : 'normal');
+                doc.setFontSize(size);
+                const fill = heading ? ACCENT : stripe ? [249, 249, 249] : [255, 255, 255];
+                doc.setDrawColor(225, 225, 225);
+                doc.setLineWidth(0.2);
+                for (let column = 0; column < columns; column++) {
+                    const x = margin + column * width;
+                    doc.setFillColor(...fill);
+                    doc.rect(x, yPosition, width, height, 'FD');
+                    doc.setTextColor(heading ? 255 : 0);
+                    row.cells[column].slice(from, from + count).forEach((line, index) => {
+                        doc.text(line, x + pad, yPosition + pad + (index + 0.8) * step);
+                    });
+                }
+                yPosition += height;
+                doc.setTextColor(0, 0, 0);
+            }
+
+            const heading = headerRow ? measure(headerRow, true) : null;
+            const measured = rows.map(row => measure(row, false));
+            const repeatHeading = heading && rowHeight(heading.count) + rowHeight(1) <= usableHeight;
+            const headingHeight = repeatHeading ? rowHeight(heading.count) : 0;
+            const drawHeading = () => {
+                if (repeatHeading) draw(heading, 0, heading.count, true, false);
+            };
+
+            function placeRow(row, isHeading, stripe) {
+                const height = rowHeight(row.count);
+                if (height <= usableHeight - headingHeight && checkPageBreak(height)) drawHeading();
+                let offset = 0;
+                while (offset < row.count) {
+                    if (checkPageBreak(rowHeight(1))) drawHeading();
+                    const room = pageHeight - margin - yPosition;
+                    const count = Math.min(row.count - offset, Math.floor((room - 2 * pad + 0.0001) / step));
+                    draw(row, offset, count, isHeading, stripe);
+                    offset += count;
+                }
+            }
+
+            if (repeatHeading) {
+                const firstHeight = measured.length ? rowHeight(measured[0].count) : 0;
+                checkPageBreak(headingHeight + Math.min(firstHeight, usableHeight - headingHeight));
+                drawHeading();
+            } else if (heading) {
+                placeRow(heading, true, false);
+            }
+            measured.forEach((row, index) => placeRow(row, false, index % 2 === 1));
+            yPosition += 4;
+        }
+
+        // Treat figure and row boundaries as blocks even when the preview
+        // places them inside paragraphs or compound components.
+        const children = Array.from(preview.children).flatMap(element =>
+            element.classList.contains('table-wrap') ? Array.from(element.children) : [element]);
+        const isRtlDocument = preview.classList.contains('rtl');
 
         for (const element of children) {
             const tagName = element.tagName.toLowerCase();
+            if (tagName === 'img') {
+                await addFigure(element);
+                continue;
+            }
 
-            if (isRtlDocument) {
+            if (element.classList.contains('structured-block')) {
+                const roadmap = element.classList.contains('roadmap');
+                for (const row of element.children) {
+                    if (isRtlDocument) await addElementAsImage(row);
+                    else addStructuredRow(row, roadmap);
+                }
+                continue;
+            }
+
+            if (tagName === 'table') {
+                if (isRtlDocument) await addRtlTable(element);
+                else addTextTable(element);
+                continue;
+            }
+
+            if (element.classList.contains('mermaid-wrapper') || tagName === 'svg' || element.querySelector('svg')) {
+                await addDiagram(element);
+                continue;
+            }
+
+            if (isRtlDocument || element.classList.contains('plain-text')) {
                 try {
-                    await addElementAsImage(element);
+                    await addRtlContent(element);
                 } catch (error) {
-                    console.error('Error rendering RTL element:', error);
+                    console.error('Error rendering PDF content:', error);
                     addWrappedText(getCleanText(element), fontSize.body);
                 }
                 continue;
             }
 
-            // Headings
             if (tagName.match(/^h[1-6]$/)) {
-                const level = parseInt(tagName[1]);
+                const level = Number(tagName[1]);
                 checkPageBreak(15);
                 yPosition += 3;
-
-                const size = fontSize[`h${level}`] || fontSize.body;
-                addRichText(element, size, { bold: true }, 0, lineHeight * 1.3);
-
+                await addTextAndFigures(element, fontSize['h' + level], { bold: true }, 0, lineHeight * 1.3);
                 yPosition += 2;
-                continue;
-            }
-
-            // Paragraphs
-            if (tagName === 'p') {
-                addRichText(element, fontSize.body);
-                yPosition += 2;
-                continue;
-            }
-
-            // Lists
-            if (tagName === 'ul' || tagName === 'ol') {
-                addList(element);
+            } else if (tagName === 'ul' || tagName === 'ol') {
+                await addList(element);
                 yPosition += 3;
-                continue;
-            }
-
-            // Code blocks
-            if (tagName === 'pre') {
+            } else if (tagName === 'pre') {
                 await addCodeBlock(element);
-                continue;
-            }
-
-            // Blockquotes
-            if (tagName === 'blockquote') {
+            } else if (tagName === 'blockquote') {
                 checkPageBreak(15);
                 doc.setDrawColor(...ACCENT);
                 doc.setLineWidth(1);
                 doc.line(margin, yPosition, margin, yPosition + 10);
-
-                addRichText(element, fontSize.body, {}, 5);
-
+                await addTextAndFigures(element, fontSize.body, {}, 5);
                 yPosition += 3;
-                continue;
-            }
-
-            // Tables
-            if (tagName === 'table') {
-                const headers = [];
-                const rows = [];
-
-                const thead = element.querySelector('thead');
-                const tbody = element.querySelector('tbody');
-
-                if (thead) {
-                    const headRow = thead.querySelector('tr');
-                    if (headRow) {
-                        headRow.querySelectorAll('th, td').forEach(cell => {
-                            headers.push(getCleanText(cell));
-                        });
-                    }
-                }
-
-                if (tbody) {
-                    tbody.querySelectorAll('tr').forEach(tr => {
-                        const row = [];
-                        tr.querySelectorAll('td, th').forEach(cell => {
-                            row.push(getCleanText(cell));
-                        });
-                        if (row.length) rows.push(row);
-                    });
-                } else {
-                    const allTr = Array.from(element.querySelectorAll('tr'));
-                    const start = headers.length ? 1 : 0;
-                    for (let i = start; i < allTr.length; i++) {
-                        const row = [];
-                        allTr[i].querySelectorAll('td, th').forEach(cell => {
-                            row.push(getCleanText(cell));
-                        });
-                        if (row.length) rows.push(row);
-                    }
-                }
-
-                const allRows = rows.filter(r => r.length > 0);
-                const colCount = Math.max(headers.length, ...allRows.map(r => r.length), 1);
-
-                const tableMargin = 6;
-                const tableWidth = pageWidth - tableMargin * 2;
-                const colWidth = tableWidth / colCount;
-                const headerFont = 7;
-                const cellFont = 7;
-                const pad = 1.5;
-                const lineH = 3.6;
-
-                function rowHeight(row, size) {
-                    doc.setFontSize(size);
-                    let maxH = 7;
-                    for (let i = 0; i < colCount; i++) {
-                        const text = row[i] || '';
-                        const lines = doc.splitTextToSize(text, colWidth - pad * 2);
-                        const h = Math.max(7, lines.length * lineH + 1);
-                        if (h > maxH) maxH = h;
-                    }
-                    return maxH;
-                }
-
-                function drawRow(row, y, isHeader, zebra) {
-                    const size = isHeader ? headerFont : cellFont;
-                    const h = rowHeight(row, size);
-
-                    if (y + h > pageHeight - tableMargin) {
-                        doc.addPage();
-                        y = tableMargin;
-                    }
-
-                    for (let c = 0; c < colCount; c++) {
-                        const x = tableMargin + c * colWidth;
-                        const text = row[c] || '';
-
-                        if (isHeader) {
-                            doc.setFillColor(...ACCENT);
-                            doc.setTextColor(255, 255, 255);
-                        } else {
-                            doc.setFillColor(zebra ? 249 : 255, zebra ? 249 : 255, zebra ? 249 : 255);
-                            doc.setTextColor(0, 0, 0);
-                        }
-
-                        doc.rect(x, y, colWidth, h, 'F');
-                        doc.rect(x, y, colWidth, h);
-
-                        doc.setFontSize(size);
-                        const lines = doc.splitTextToSize(text, colWidth - pad * 2);
-                        doc.text(lines, x + pad, y + 4.5);
-                    }
-
-                    return y + h;
-                }
-
-                if (headers.length) {
-                    yPosition = drawRow(headers, yPosition, true, false);
-                }
-
-                allRows.forEach((row, index) => {
-                    // Break before the row rather than inside drawRow, so the header
-                    // can be repeated and continuation pages keep their column labels
-                    if (yPosition + rowHeight(row, cellFont) > pageHeight - tableMargin) {
-                        doc.addPage();
-                        yPosition = tableMargin;
-                        if (headers.length) {
-                            yPosition = drawRow(headers, yPosition, true, false);
-                        }
-                    }
-
-                    // Shade every other row starting with the second, so the first
-                    // data row does not sit shaded directly under the shaded header
-                    yPosition = drawRow(row, yPosition, false, index % 2 === 1);
-                });
-
-                yPosition += 4;
-                continue;
-            }
-
-            // Horizontal rules
-            if (tagName === 'hr') {
+            } else if (tagName === 'hr') {
                 checkPageBreak(5);
                 doc.setDrawColor(...ACCENT);
                 doc.setLineWidth(0.5);
                 doc.line(margin, yPosition, pageWidth - margin, yPosition);
                 yPosition += 5;
-                continue;
-            }
-
-            // Mermaid diagrams
-            if (element.classList.contains('mermaid-wrapper') ||
-                element.querySelector('.mermaid') ||
-                element.querySelector('svg')) {
-                await addDiagram(element);
-                continue;
-            }
-
-            // Images
-            if (tagName === 'img') {
-                checkPageBreak(50);
-                try {
-                    const imgData = element.src;
-                    const imgWidth = maxWidth;
-                    const aspectRatio = element.naturalHeight / element.naturalWidth;
-                    const imgHeight = imgWidth * aspectRatio;
-
-                    checkPageBreak(imgHeight);
-                    doc.addImage(imgData, 'JPEG', margin, yPosition, imgWidth, imgHeight);
-                    yPosition += imgHeight + 5;
-                } catch (error) {
-                    console.error('Error adding image:', error);
-                }
-                continue;
-            }
-
-            // Default: extract text
-            const text = getCleanText(element);
-            if (text && text.trim()) {
-                addWrappedText(text, fontSize.body);
+            } else {
+                await addTextAndFigures(element, fontSize.body);
                 yPosition += 2;
             }
         }
@@ -867,6 +896,8 @@ async function performPDFExport(outputEl) {
         console.error('PDF Export Error:', error);
         // downloadAsPDF owns the button state and restores it in its finally block
         throw error;
+    } finally {
+        preview?.remove();
     }
 }
 

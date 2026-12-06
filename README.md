@@ -4,7 +4,7 @@ A Windows desktop app that opens `.md` files in a styled, offline viewer — wit
 first-class RTL support (Persian, Arabic, Hebrew), Mermaid diagrams, and PDF export.
 
 - **Stack:** .NET 10 (`net10.0-windows`), WPF, WebView2
-- **Version:** 1.3.1.0
+- **Version:** 3.0.1.0
 - **Solution:** `MarkdownReader.slnx`
 
 ## How it works
@@ -30,7 +30,7 @@ local server. Markdown text is JSON-encoded in C# and pushed into the page with
 
 ## Opening a file
 
-Three ways, all restricted to `.md`:
+Open `.md`, `.markdown`, `.mdown`, `.mkd`, or `.txt` documents in three ways.
 
 1. **Double-click a `.md` file in Explorer** — the app registers a `MarkdownReader.md`
    ProgID under `HKCU\SOFTWARE\Classes` on first launch.
@@ -49,6 +49,8 @@ This is a read-only viewer — there is no editing pane.
   mouse dragging. Diagram colors are derived from the page's CSS variables.
 - **Code blocks** with a copy button (Clipboard API, `execCommand` fallback)
 - **Wide tables** scroll horizontally inside their own container
+- **Preview modes** include Markdown, Compatibility, and Plain text. The reader selects Compatibility automatically for recognizable flattened exports.
+- **Local figures** load offline from the Markdown document's folder. See the [document format guide](docs/document-format.md).
 - **PDF export** — see [docs/PDF_FEATURE_GUIDE.md](docs/PDF_FEATURE_GUIDE.md)
 - **Fully offline** — `marked`, `mermaid`, DOMPurify, jsPDF, html2canvas, Font Awesome
   and the Vazir Persian font family are all vendored under `Web/`. The app never makes

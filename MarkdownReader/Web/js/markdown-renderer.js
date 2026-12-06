@@ -13,7 +13,7 @@ function getMarkdownSource() {
 }
 
 /**
- * Sanitizes rendered markup before it reaches innerHTML.
+ * Sanitizes rendered markup before it reaches the live document.
  *
  * Markdown files are untrusted input — marked passes raw HTML straight through, so a
  * <script> or an onerror handler in a .md file would otherwise execute with this
@@ -22,14 +22,16 @@ function getMarkdownSource() {
  *
  * Fails closed: if the library is missing, the markup is escaped rather than injected.
  * @param {string} html
- * @returns {string}
+ * @returns {DocumentFragment}
  */
 function sanitizeMarkup(html) {
     if (typeof DOMPurify === 'undefined' || typeof DOMPurify.sanitize !== 'function') {
         console.error('DOMPurify is unavailable — rendering escaped source instead');
-        return escapeHtml(html);
+        const fragment = document.createDocumentFragment();
+        fragment.append(html);
+        return fragment;
     }
-    return DOMPurify.sanitize(html);
+    return DOMPurify.sanitize(html, { RETURN_DOM_FRAGMENT: true });
 }
 
 /**
@@ -49,26 +51,39 @@ function escapeHtml(text) {
  * @type {string|null}
  */
 let emptyStateHtml = null;
+let previewDiagramsReady = Promise.resolve();
+let compatibilityPreview = null;
+
+function getCompatibilityPreview() {
+    return compatibilityPreview ??= prepareCompatibilityMarkdown(getMarkdownSource());
+}
 
 function renderOutput() {
-    const inputText = getMarkdownSource().trim();
+    const source = getMarkdownSource();
+    const mode = document.getElementById('previewMode').value;
+    const inputText = mode === 'compatibility' ? getCompatibilityPreview().markdown : source.trim();
     const outputEl = document.getElementById('output');
     const langIndicator = document.getElementById('langIndicator');
+    const hasContent = Boolean(mode === 'plain' ? source : inputText.trim());
+    document.getElementById('pdfBtn').disabled = pdfExportRunning || !hasContent;
 
     if (emptyStateHtml === null) emptyStateHtml = outputEl.innerHTML;
 
     // Drop listeners and transform state from whatever was rendered before
     window.resetMermaidInteractions?.();
+    resetDocumentImages();
+    previewDiagramsReady = Promise.resolve();
 
-    if (!inputText) {
+    if (!hasContent) {
         outputEl.innerHTML = emptyStateHtml;
         return;
     }
 
     // Auto-detect direction if enabled
     if (autoDetectEnabled) {
-        const detectedDir = detectTextDirection(inputText);
-        const detectedLang = getDetectedLanguage(inputText);
+        const directionText = mode === 'plain' ? source : inputText;
+        const detectedDir = detectTextDirection(directionText);
+        const detectedLang = getDetectedLanguage(directionText);
         outputEl.className = detectedDir;
         langIndicator.textContent = `Language: ${detectedLang} (Auto: ${detectedDir.toUpperCase()})`;
     } else {
@@ -76,8 +91,19 @@ function renderOutput() {
     }
 
     try {
+        if (mode === 'plain') {
+            const plainText = document.createElement('div');
+            plainText.className = 'plain-text';
+            plainText.textContent = source;
+            outputEl.replaceChildren(plainText);
+            return;
+        }
+
         // Render markdown — always through the sanitizer, never raw
-        outputEl.innerHTML = sanitizeMarkup(marked.parse(inputText));
+        const fragment = sanitizeMarkup(marked.parse(inputText));
+        prepareDocumentImages(fragment);
+        outputEl.replaceChildren(fragment);
+        renderStructuredBlocks(outputEl);
 
         outputEl.querySelectorAll('table').forEach(table => {
             if (table.parentElement && table.parentElement.classList.contains('table-wrap')) return;
@@ -154,7 +180,7 @@ function renderOutput() {
         // suppressErrors keeps one malformed diagram from aborting the rest, and the
         // controls are wired up in finally so a failure never leaves them dead.
         if (mermaidContainers.length > 0) {
-            mermaid.run({ nodes: mermaidContainers, suppressErrors: true })
+            previewDiagramsReady = mermaid.run({ nodes: mermaidContainers, suppressErrors: true })
                 .catch(error => console.error('Mermaid rendering failed:', error))
                 .finally(() => {
                     mermaidContainers.forEach((container, index) => {

@@ -32,6 +32,11 @@ namespace MarkdownReader
 		// The document on screen. Reloading the page (F5) throws away all of its
 		// state, so we re-open this from disk once the fresh page is ready.
 		private string? _currentPath;
+		private string? _imageDocumentId;
+		private int _openRequest;
+
+		private static readonly JsonSerializerOptions WebMessageJson = new(JsonSerializerDefaults.Web);
+		private sealed record ImageRequest(string? Type, string? DocumentId, int Id, string? Path);
 
 		// Set by ContentLoading, which fires only for a genuinely new document.
 		// Jumping to an anchor inside the page must not trigger a re-render — that
@@ -41,6 +46,11 @@ namespace MarkdownReader
 		public MainWindow()
 		{
 			InitializeComponent();
+			Closed += (_, _) =>
+			{
+				_imageDocumentId = null;
+				_openRequest++;
+			};
 			InitializeWebViewAsync();
 		}
 
@@ -181,6 +191,7 @@ namespace MarkdownReader
 
 				// Wait for the page to finish loading before declaring ready
 				WebView.CoreWebView2.NavigationCompleted += OnNavigationCompleted;
+				WebView.CoreWebView2.WebMessageReceived += OnWebMessageReceived;
 
 				// Anchor links and link-following both change history without
 				// necessarily completing a navigation, so track them separately
@@ -208,8 +219,43 @@ namespace MarkdownReader
 		/// do not own.
 		/// </summary>
 		private bool IsViewerPage() =>
-			WebView.CoreWebView2?.Source is string source &&
-			source.StartsWith(ViewerOrigin, StringComparison.OrdinalIgnoreCase);
+			IsViewerLocation(WebView.CoreWebView2?.Source);
+
+		private static bool IsViewerLocation(string? source) =>
+			Uri.TryCreate(source, UriKind.Absolute, out var uri) &&
+			uri.GetLeftPart(UriPartial.Path).Equals(ViewerUrl, StringComparison.Ordinal);
+
+		private async void OnWebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
+		{
+			if (!IsViewerLocation(e.Source) || !IsViewerPage() || _currentPath is not string path)
+				return;
+
+			ImageRequest? request;
+			try
+			{
+				request = JsonSerializer.Deserialize<ImageRequest>(e.WebMessageAsJson, WebMessageJson);
+			}
+			catch (JsonException)
+			{
+				return;
+			}
+
+			if (request is not { Type: "document-image", DocumentId: not null, Id: > 0, Path: not null } ||
+				request.DocumentId != _imageDocumentId)
+				return;
+
+			var dataUrl = await DocumentImages.ReadDataUrlAsync(path, request.Path);
+			if (request.DocumentId != _imageDocumentId || !IsViewerPage()) return;
+
+			var response = JsonSerializer.Serialize(new
+			{
+				type = "document-image",
+				documentId = request.DocumentId,
+				id = request.Id,
+				dataUrl
+			});
+			WebView.CoreWebView2!.PostWebMessageAsJson(response);
+		}
 
 		private void UpdateNavigationState()
 		{
@@ -311,6 +357,8 @@ namespace MarkdownReader
 				return;
 			}
 
+			var openRequest = ++_openRequest;
+
 			// The page cannot be scripted yet — remember it and open on ready
 			if (!_webViewReady || WebView.CoreWebView2 is null)
 			{
@@ -335,6 +383,7 @@ namespace MarkdownReader
 			}
 			catch (Exception ex)
 			{
+				if (openRequest != _openRequest) return;
 				MessageBox.Show(
 					$"“{Path.GetFileName(path)}” could not be opened.\n\n{ex.Message}",
 					"Markdown Reader",
@@ -343,10 +392,14 @@ namespace MarkdownReader
 				return;
 			}
 
+			if (openRequest != _openRequest || !IsViewerPage()) return;
+
 			var fileName = Path.GetFileName(path);
 
 			// Remembered so a page reload, or a trip out to a link, can restore it
+			var sameDocument = string.Equals(_currentPath, path, StringComparison.OrdinalIgnoreCase);
 			_currentPath = path;
+			_imageDocumentId = Guid.NewGuid().ToString("N");
 			UpdateNavigationState();
 
 			// Update title bar
@@ -354,11 +407,13 @@ namespace MarkdownReader
 			SubtitleLabel.Text = path;
 			Title = $"{fileName} — Markdown Reader";
 
-			// Push content into the WebView via postMessage
-			// JSON-encode the string so all special chars / newlines survive
+			// Send the content and an opaque ID so image replies from an earlier
+			// document cannot appear in the newly opened one.
 			var payload = JsonSerializer.Serialize(markdown);
+			var sameDocumentJson = JsonSerializer.Serialize(sameDocument);
+			var imageDocumentJson = JsonSerializer.Serialize(_imageDocumentId);
 			await WebView.CoreWebView2.ExecuteScriptAsync(
-				$"window.__renderMarkdown({payload});");
+				$"window.__renderMarkdown({payload}, {sameDocumentJson}, {imageDocumentJson});");
 		}
 
 		// ── Drag & Drop ───────────────────────────────────────────────────────────

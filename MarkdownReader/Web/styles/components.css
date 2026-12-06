@@ -547,6 +547,16 @@ blockquote {
         box-shadow: 0 4px 20px var(--shadow-md);
     }
 
+.image-unavailable {
+    display: inline-block;
+    padding: 0.15em 0.55em;
+    color: var(--muted-text);
+    background: var(--surface-alt);
+    border: 1px solid var(--border-color);
+    border-radius: 6px;
+    overflow-wrap: anywhere;
+}
+
 /* Task Lists */
 #output ul {
     list-style: none;
@@ -642,6 +652,129 @@ blockquote {
     #output ol li {
         padding-left: 0;
     }
+
+/* Priority bars and roadmap */
+:is(#output, .pdf-preview) ul.structured-block {
+    list-style: none;
+    margin-block: 0.9rem 1.15rem;
+    padding: 0.85rem clamp(0.65rem, 3vw, 1.15rem);
+    border: 1px solid var(--border-color);
+    border-radius: 12px;
+    background: var(--surface);
+    overflow-wrap: anywhere;
+}
+
+:is(#output, .pdf-preview) ul.structured-block > li {
+    margin: 0;
+    line-height: 1.5;
+}
+
+:is(#output, .pdf-preview) .structured-block > li + li {
+    margin-block-start: 0.85rem;
+}
+
+.priority-labels {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0.1rem 0.75rem;
+    margin-block-end: 0.35rem;
+}
+
+.priority-labels span,
+.milestone-description {
+    color: var(--muted-text);
+    font-size: 0.9em;
+}
+
+.priority-track {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 4px;
+}
+
+.priority-track span {
+    height: 0.45rem;
+    border-radius: 999px;
+    background: var(--border-color);
+}
+
+.priority-track .filled {
+    background: var(--primary);
+}
+
+.priority-track[data-level="1"] .filled,
+.priority-track[data-level="2"] .filled {
+    background: var(--color-success);
+}
+
+.priority-track[data-level="4"] .filled {
+    background: var(--color-warning);
+}
+
+.priority-track[data-level="5"] .filled {
+    background: var(--color-error);
+}
+
+:is(#output, .pdf-preview) .roadmap > li {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+    gap: 0.65rem;
+}
+
+:is(#output, .pdf-preview) .roadmap > li + li {
+    border-block-start: 1px solid var(--border-subtle);
+    padding-block-start: 0.85rem;
+}
+
+.milestone-id {
+    min-inline-size: 2.45em;
+    max-inline-size: 8ch;
+    padding: 0.3em 0.45em;
+    border-radius: 8px;
+    background: var(--primary-soft);
+    color: var(--primary-pressed);
+    font-weight: 700;
+    text-align: center;
+}
+
+.milestone-description {
+    display: block;
+    margin-block-start: 0.2rem;
+}
+
+.pdf-preview {
+    position: absolute;
+    inset: 0 auto auto 0;
+    z-index: -1;
+    pointer-events: none;
+}
+
+.pdf-preview .table-wrap {
+    overflow: visible;
+}
+
+.pdf-preview .table-wrap table {
+    width: 100%;
+    table-layout: fixed;
+    border-radius: 0;
+    box-shadow: none;
+}
+
+.pdf-preview .mermaid-content {
+    max-width: 100%;
+    transform: none !important;
+}
+
+.pdf-preview .mermaid-content svg {
+    max-width: 100% !important;
+    height: auto;
+}
+
+.pdf-preview p {
+    overflow-wrap: anywhere;
+}
 
 /* Responsive */
 @media (max-width: 768px) {
