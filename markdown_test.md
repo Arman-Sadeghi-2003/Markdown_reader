@@ -84,6 +84,20 @@ public class Program
 | Mermaid | 🔄 Testing | High |
 | PDF Export | 🔄 Testing | Medium |
 
+## Colored priority bars
+
+```priority-bars
+[
+  { "label": "Polish the welcome screen", "rating": "Low", "level": 1 },
+  { "label": "Review keyboard navigation", "rating": "Medium", "level": 2 },
+  { "label": "Improve table readability", "rating": "High", "level": 3 },
+  { "label": "Verify offline image loading", "rating": "Very high", "level": 4 },
+  { "label": "Prevent content loss during export", "rating": "Critical", "level": 5 }
+]
+```
+
+Check that the bars fill one through five segments in order. The first two use green, the third uses bronze, the fourth uses amber, and the fifth uses red. Check that the rating labels and colored bars also appear in the PDF.
+
 ## Blockquotes
 
 > This is a blockquote.
@@ -101,6 +115,32 @@ Testing special characters: & < > " '
 Testing emojis: 😀 🚀 💻 ⭐ ❤️ 📝 ✅
 
 ## Mermaid Diagrams
+
+### Wide flowchart
+
+```mermaid
+flowchart LR
+    A["Open a local Markdown file"] --> B["Detect the source encoding"]
+    B --> C["Choose a preview mode"]
+    C --> D["Parse and sanitize the document"]
+    D --> E["Load figures and draw diagrams"]
+    E --> F["Display the document preview"]
+    F --> G["Paginate and export PDF"]
+```
+
+- In a wide window, check that the flowchart uses the available space and the labels are readable at the starting zoom.
+- In a narrow window, scroll or drag from the first node to the last. Zoom in, then use **Reset View** to restore the starting size and position.
+- Hold **Ctrl** and scroll up or down over the diagram to zoom around the pointer. The rest of the preview and the compact diagram should keep their current scale. Try scrolling without **Ctrl** and using **Ctrl**+scroll outside the diagram to check that normal scrolling and page zoom still work.
+- Export to PDF while zoomed in and panned to the right. The PDF should include the entire flowchart.
+
+### Compact flowchart
+
+```mermaid
+flowchart LR
+    A[Draft] --> B[Review]
+```
+
+In a wide window, check that this diagram stays compact and centered.
 
 ### Flowchart
 ```mermaid

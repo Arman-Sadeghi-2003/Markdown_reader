@@ -60,7 +60,7 @@ the window, or the **Open File** dialog. The reader accepts `.md`, `.markdown`, 
 | `js/document-images.js` | Requests document-relative figures from the host and displays alt text when a figure is unavailable. |
 | `js/rtl-detection.js` | Character-class regexes per script; `detectTextDirection()` flips to RTL only when RTL chars outnumber LTR chars **and** exceed 10, avoiding flips on short tokens. `getDetectedLanguage()` names the script family. |
 | `js/ui-controls.js` | Direction state (`currentDirection`, `autoDetectEnabled`), `setDirection()`, and clipboard copy buttons with an `execCommand` fallback. |
-| `js/mermaid-controls.js` | Per-diagram transform state; zoom (0.35×–3×), 50px pan steps, reset, press-and-hold repeat on the control buttons, and mouse dragging of the viewport. |
+| `js/mermaid-controls.js` | SVG sizing, button and pointer-centered Ctrl+scroll zoom (0.35×–3×), scroll-based panning, reset, press-and-hold controls, and drag scrolling. |
 | `js/pdf-export.js` | Takes a preview snapshot and composes a paginated A4 PDF with jsPDF. |
 
 ### Styles
@@ -105,6 +105,7 @@ The exporter waits for figures and diagrams, then paginates a snapshot of the pr
 └── docs/
     ├── project-overview.md       # this file
     ├── document-format.md        # source documents and figures
+    ├── system-design.md          # architecture and document lifecycle
     ├── PDF_FEATURE_GUIDE.md      # PDF export internals
     └── issue-bug.md              # known issues and bugs
 ```

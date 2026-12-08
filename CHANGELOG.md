@@ -2,6 +2,12 @@
 
 This log uses the Windows app's assembly versions for the desktop milestones. Dates refer to the corresponding Git commits.
 
+## Unreleased
+
+- Fixed initial sizing for wide Mermaid diagrams. Narrow previews preserve a readable scale and allow scrolling and dragging.
+- Added Ctrl+scroll zoom centered on the pointer inside each Mermaid diagram.
+- Added wide and compact Mermaid diagrams and five colored priority-bar levels to the [sample document](markdown_test.md).
+
 ## 3.0.1.0 (2026-12-06)
 
 - Added Compatibility and Plain text preview modes. Compatibility restores recognizable numbered headings and omits stray exported Mermaid styles while preserving adjacent labels. Plain text preserves source spacing and punctuation.

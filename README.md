@@ -45,8 +45,7 @@ This is a read-only viewer — there is no editing pane.
 - **RTL support** — LTR / RTL / **Auto** toggle. Auto-detection counts characters per
   script and only flips to RTL when RTL characters outnumber LTR *and* exceed 10, so
   short foreign tokens don't flip the whole document.
-- **Mermaid diagrams** — rendered inline, each with zoom (0.35×–3×), pan, reset, and
-  mouse dragging. Diagram colors are derived from the page's CSS variables.
+- **Mermaid diagrams** — rendered inline with readable sizing in narrow previews. Zoom with Ctrl+scroll over a diagram or use its zoom (0.35×–3×), pan, and reset controls. See the [diagram viewing guide](docs/document-format.md#viewing-mermaid-diagrams).
 - **Code blocks** with a copy button (Clipboard API, `execCommand` fallback)
 - **Wide tables** scroll horizontally inside their own container
 - **Preview modes** include Markdown, Compatibility, and Plain text. The reader selects Compatibility automatically for recognizable flattened exports.

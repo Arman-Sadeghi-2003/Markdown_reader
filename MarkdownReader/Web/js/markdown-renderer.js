@@ -154,6 +154,9 @@ function renderOutput() {
 
             const viewport = document.createElement('div');
             viewport.className = 'mermaid-viewport';
+            viewport.tabIndex = 0;
+            viewport.setAttribute('role', 'region');
+            viewport.setAttribute('aria-label', 'Mermaid diagram');
 
             const content = document.createElement('div');
             content.className = 'mermaid-content';
@@ -183,13 +186,7 @@ function renderOutput() {
             previewDiagramsReady = mermaid.run({ nodes: mermaidContainers, suppressErrors: true })
                 .catch(error => console.error('Mermaid rendering failed:', error))
                 .finally(() => {
-                    mermaidContainers.forEach((container, index) => {
-                        setTimeout(() => {
-                            if (typeof window.initializeDragging === 'function') {
-                                window.initializeDragging(index);
-                            }
-                        }, 100);
-                    });
+                    mermaidContainers.filter(container => container.isConnected).forEach(initializeMermaidViewport);
                 });
         }
 

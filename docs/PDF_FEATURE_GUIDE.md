@@ -73,7 +73,7 @@ the next block would overflow the bottom margin.
 `performPDFExport()` waits for the preview's local images and Mermaid diagrams, then
 clones the rendered content at printable width. The snapshot keeps document order
 while the user scrolls or switches views. Export removes copy buttons and Mermaid
-controls and captures diagrams at their original zoom.
+controls and fits the full diagram to the printable area independently of preview zoom and scroll.
 
 | Element | Treatment |
 |---|---|

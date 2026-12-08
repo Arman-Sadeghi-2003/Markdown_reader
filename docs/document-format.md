@@ -19,6 +19,16 @@ graph LR
 
 Copy the Markdown file and its figures together. Use forward slashes and encode spaces as `%20`. PNG, JPEG, GIF, WebP, SVG, AVIF, and BMP files up to 16 MiB load offline. Missing or unsupported figures show their alt text. Supported file paths stay inside the document folder and its subfolders.
 
+## Viewing Mermaid diagrams
+
+The preview uses the diagram's SVG proportions to choose its starting size. Wide diagrams use the available width. When the window is too narrow, scroll or drag within the diagram to reach the rest.
+
+- Hold **Ctrl** and scroll up or down over a diagram to zoom around the pointer. Ctrl+scroll outside a diagram controls page zoom.
+- Use **Reset View** to restore the diagram's starting scale and scroll position.
+- PDF export fits the whole diagram to the printable page independently of the preview's zoom and scroll. A very wide diagram can have smaller labels on an A4 page.
+
+The [sample document](../markdown_test.md) includes wide and compact diagrams for comparing the behavior.
+
 ## Priority bars and roadmaps
 
 Both Markdown and Compatibility views render these fenced blocks under any heading. Each fence contains a JSON array with one object per row. Priority labels and milestone IDs must be unique within their block. Invalid blocks remain readable as code.

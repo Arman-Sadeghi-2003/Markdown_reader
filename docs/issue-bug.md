@@ -1,8 +1,7 @@
 # Known Issues & Bugs
 
-Findings from a read of the current `desktop` branch. Nothing here has been reproduced
-in a running build — each entry names the code path that produces it, so it can be
-confirmed quickly. Ordered by severity.
+Issue history for the `desktop` branch. The priority table shows which items are open
+and which have been resolved.
 
 Legend: **[Crash]** breaks the app · **[Security]** trust boundary · **[Bug]** wrong
 behavior · **[UX]** confusing but working · **[Debt]** cleanliness / maintenance.
@@ -27,6 +26,7 @@ workaround · **P3** cleanup, no user-visible effect.
 | [17](#17-ux-empty-state-and-error-text-is-written-for-the-old-web-app) | Empty-state / error text from the old web app | UX | **P1** | Web / UI | S | ✅ Fixed |
 | [16](#16-ux-picking-a-non-md-file-does-nothing-silently) | Non-`.md` file opens silently do nothing | UX | **P1** | C# shell | S | ✅ Fixed |
 | [7](#7-bug-press-and-hold-zoom-can-run-forever) | Press-and-hold zoom can run forever | Bug | **P2** | Mermaid | S | ✅ Fixed |
+| [35](#35-bug-wide-mermaid-diagrams-are-too-small-to-read) | Wide Mermaid diagrams appear too small to read in the preview | Bug | **P2** | Mermaid / UI | TBD | ✅ Fixed |
 | [11](#11-bug-nested-list-items-are-duplicated-in-pdf-output) | Nested list items duplicated in PDF | Bug | **P2** | PDF | S | ✅ Fixed |
 | [13](#13-bug-table-headers-are-not-repeated-across-page-breaks) | Table headers not repeated across pages | Bug | **P2** | PDF | M | ✅ Fixed |
 | [12](#12-bug-tall-diagrams-are-shrunk-against-the-wrong-page-space) | Tall diagrams shrunk against wrong page space | Bug | **P2** | PDF | S | ✅ Fixed |
@@ -162,8 +162,8 @@ never cleared ([mermaid-controls.js:6](MarkdownReader/Web/js/mermaid-controls.js
 Zoom into the first diagram, open a different file, and its first diagram appears
 pre-zoomed and off-center.
 
-**Fixed.** `resetMermaidInteractions()` clears `mermaidStates` and stops any running
-repeat intervals on every render. Verified: a diagram zoomed to 1.24x returns to no
+**Fixed.** Each render creates fresh viewport elements and cancels listeners and running
+repeat intervals. Verified: a diagram zoomed to 1.24x returns to no
 transform after another document is opened.
 
 ### 7. [Bug] Press-and-hold zoom can run forever
@@ -533,6 +533,16 @@ Surfaced while verifying #9.
 
 ---
 
+### 35. [Bug] Wide Mermaid diagrams are too small to read
+
+**Reported in 3.0.1.0.** Open [system-design.md](system-design.md) and scroll to the Architecture diagram. The reported preview shows the entire left-to-right flowchart compressed into a small strip inside a much wider panel. Node and edge labels are unreadable at the initial zoom.
+
+**Expected behavior.** Use the space in the preview to show the diagram at a useful starting size. When the viewport is too narrow for the full diagram at a readable scale, let readers zoom and pan to every part of it. An expanded view is another option for dense diagrams.
+
+**Fixed.** The preview sizes each diagram from its SVG viewBox. It fits within the available width down to a readable scale, then scrolls on narrower panels. Zoom, pan, and Reset operate on the scrollable viewport. The PDF lays out the full diagram independently of preview zoom and scroll. [Viewport styles](../MarkdownReader/Web/styles/components.css) · [Mermaid controls](../MarkdownReader/Web/js/mermaid-controls.js)
+
+**Acceptance checks.** Labels in the Architecture diagram are legible at the initial zoom in a wide window. At narrow widths, controls remain accessible, every node can be reached, and Reset returns to a usable view. Check a small diagram for sizing regressions.
+
 ## Maintenance / debt
 
 ### 24. [Debt] `main.js` is dead code that would crash if loaded
@@ -633,12 +643,7 @@ and 2.7 MB is simply its size.
 
 ## Suggested order of work
 
-**All P0 and P1 items are fixed** (#1-#6, #8, #9, #14, #16, #17, plus #22 as a side
-effect). What is left:
-
-**All P0 and P1 items are fixed**, along with #7, #11, #13 and #22. What is left:
-
-**Every issue in this document is fixed.**
+All listed issues have been resolved, including [wide Mermaid diagram sizing](#35-bug-wide-mermaid-diagrams-are-too-small-to-read).
 
 Two were resolved by decision rather than code: the theme switcher (#25) was removed
 rather than completed, and `mermaid.min.js`'s size (#30) is inherent to the library.
