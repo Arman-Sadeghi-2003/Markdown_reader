@@ -2,7 +2,7 @@
 
 This log uses the Windows app's assembly versions for the desktop milestones. Dates refer to the corresponding Git commits.
 
-## Unreleased
+## 3.0.2.0 (2026-12-08)
 
 - Fixed initial sizing for wide Mermaid diagrams. Narrow previews preserve a readable scale and allow scrolling and dragging.
 - Added Ctrl+scroll zoom centered on the pointer inside each Mermaid diagram.
